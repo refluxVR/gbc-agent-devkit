@@ -1,4 +1,4 @@
-# GBC Agent DevKit v0.3.0
+# GBC Agent DevKit v0.4.0
 
 Develop Game Boy Color games with a shared project folder, a Python CLI and an optional local MCP server. Keep source, design decisions and test evidence together when switching coding agents. MIT licensed. Independent of Nintendo, ModRetro and AI providers. No device connection or flashing.
 
@@ -21,7 +21,11 @@ python -m gbc_agent_devkit.devkit test game.gbc --frames 222 --inputs none:150,r
 
 The basic ROM displays a movable sprite. Inspect the screenshots under artifacts/. A generic smoke test records frames. The integration suite also checks movement and pixels. Install with `python -m pip install .` for the CLI and PNG exporter alone. Doctor checks the full setup and returns nonzero for missing extras.
 
-## New in 0.3.0
+## New in 0.4.0
+
+Try `gbc-agent init Drive --template render` in a new directory, then run make inside Drive. The CGB example includes parallax, streamed road columns, a layered vehicle and a palette switch. See [rendering and test limits](docs/RELEASE-v0.4.0.md).
+
+## PNG assets
 
 Convert a static PNG with `gbc-agent assets stage.png --kind bg --out art`. Get 2bpp patterns, a tile map, CGB attributes, RGB555 palettes, a GBDK header and a budget report. See [asset guide](docs/ASSETS.md) for limits and C code.
 
@@ -30,7 +34,8 @@ Convert a static PNG with `gbc-agent assets stage.png --kind bg --out art`. Get 
 Read AGENTS.md, SKILL.md, PROJECT_STATE.md and HANDOFF.md. For clients without Markdown imports, ask them to open AGENTS.md explicitly. Update the design and test ledger before recording a handoff.
 
 ```sh
-gbc-agent handoff --agent Codex --summary "Tested the first scene. Next check sprite overlap."
+gbc-agent handoff --agent Codex --summary "Tested the first scene." --next-task "Check sprite overlap" --acceptance "At most ten sprites per line"
+gbc-agent relay
 gbc-agent resume
 ```
 
@@ -55,4 +60,4 @@ python -m unittest discover -s tests -v
 python tests/integration.py
 ```
 
-[Validation report](docs/VALIDATION-REPORT-v0.3.0.md) · [Release notes](docs/RELEASE-v0.3.0.md) · [Changelog](CHANGELOG.md)
+[Validation report](docs/RELEASE-v0.4.0.md#validation) · [Release notes](docs/RELEASE-v0.4.0.md) · [Changelog](CHANGELOG.md)

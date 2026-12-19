@@ -46,7 +46,35 @@ async def run(root):
             assert not result.isError, result.content
             return result.structuredContent or json.loads(result.content[0].text)
 
-        await call("prepare_handoff", agent="MCP", summary="second marker")
+        assert (await call("get_project_context"))["relay"]["status"] == "incomplete"
+        await call(
+            "prepare_handoff",
+            agent="MCP",
+            summary="second marker",
+            next_task="Check movement",
+            acceptance="Return to x=72",
+        )
+        assert (
+            json.loads(cmd("gbc-agent", "relay", "--project", "Demo"))["status"]
+            == "ready"
+        )
+        cmd(
+            "gbc-agent",
+            "handoff",
+            "--project",
+            "Demo",
+            "--agent",
+            "CLI",
+            "--summary",
+            "received",
+            "--next-task",
+            "Test pixels",
+            "--acceptance",
+            "Exact match",
+        )
+        assert (await call("get_project_context"))["relay"]["handoff"][
+            "next_task"
+        ] == "Test pixels"
         assert (
             "second marker"
             in (await call("get_project_context"))["files"]["HANDOFF.md"]
@@ -109,6 +137,7 @@ void main(void) {
  while(1) vsync();
 }
 """)
+        assert (await call("get_project_context"))["relay"]["status"] == "changed"
         (game / "game.gbc").unlink()
         await build()
         result = await call("smoke_test", rom="game.gbc", frames=160)
@@ -120,8 +149,65 @@ void main(void) {
         print("PASS: 23040 pixels")
 
 
+def render_test(root):
+    import hashlib
+
+    from gbc_agent_devkit.devkit import inspect, test
+
+    subprocess.run(
+        ["gbc-agent", "init", "Drive", "--template", "render"], cwd=root, check=True
+    )
+    game = root / "Drive"
+    rom = game / "game.gbc"
+    assert not rom.exists()
+    subprocess.run(["make"], cwd=game, check=True)
+    meta = inspect(rom)
+    assert not meta["errors"] and meta["cgb_flag"] == "0xc0"
+    trace = test(
+        rom, 520, game / "artifacts", "none:160,right:160,none:10,a:20,left:160,none:10"
+    )
+    # Count OAM use on every line and verify per-frame scroll after warm-up.
+    from pyboy import PyBoy
+
+    emulator = PyBoy(str(rom), window="null", sound_emulated=False)
+    peak = lines = 0
+    offsets = []
+    try:
+        emulator.set_emulation_speed(0)
+        emulator.tick(160)
+        emulator.button_press("right")
+        for frame in range(180):
+            emulator.tick()
+            ys = [emulator.memory[0xFE00 + 4 * i] - 16 for i in range(40)]
+            peak = max(peak, sum(-8 < y < 144 for y in ys))
+            lines = max(
+                lines, max(sum(y <= row < y + 8 for y in ys) for row in range(144))
+            )
+            offsets.append(emulator.screen.tilemap_position_list[100][0])
+    finally:
+        emulator.stop(save=False)
+    steps = [(b - a) % 256 for a, b in zip(offsets[10:], offsets[11:])]
+    print(
+        "OAM peak, line peak, scrolling frames", peak, lines, steps.count(2), len(steps)
+    )
+    assert peak == 9 and lines <= 10 and all(step == 2 for step in steps)
+    hashes = [
+        hashlib.sha256(Image.open(f).convert("RGB").tobytes()).hexdigest()
+        for f in trace["screenshots"]
+    ]
+    assert hashes[0] == hashes[-1], hashes
+    assert hashes[:4] == [
+        "6d5af0879f863bc979bff1e89afc2835ff16b2dece41b15981e7611176f42f4c",
+        "3380d66b222baa79ddb153b85f3d3c873491888bfdb60513ae32a9ec2845f21c",
+        "f70c160239d5479d072f59b386f8184228a2f574d6475004c4faf880a1839b5b",
+        "060951251c9cda054f7cd81d2f657b1e294c4c1317fcb48829c7c9683b558420",
+    ], hashes
+    print("PASS: 520 frames, scroll wrap, palette, return to origin", meta)
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Disable Python optimization to run checks")
     with tempfile.TemporaryDirectory() as d:
         asyncio.run(run(Path(d)))
+        render_test(Path(d))

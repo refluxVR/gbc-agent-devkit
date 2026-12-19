@@ -13,3 +13,8 @@ For concurrent agents, prefer isolated Git worktrees and review commits before m
 - `gbc-agent init NAME --template empty` creates context files only. Default basic also supplies a Makefile and C source.
 - `gbc-agent assets PNG --out DIR [--kind bg|obj] [--budget N] [--no-flips]` exports an 8×8 grid. See [asset guide](ASSETS.md).
 - `gbc-agent-mcp --root DIR` starts the stdio server after installation with the mcp extra.
+
+## 0.4
+- `gbc-agent init Drive --template render` includes a CGB renderer and interactive scene.
+- `gbc-agent handoff` also accepts --next-task, --acceptance and --validation.
+- `gbc-agent relay` reads JSON task status. See [handoff protocol](AGENT-HANDOFF.md).

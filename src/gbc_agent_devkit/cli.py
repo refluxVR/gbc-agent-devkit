@@ -1,7 +1,6 @@
 """Portable CLI for bootstrapping and handing off GBC projects."""
 
 import argparse
-import datetime as dt
 import importlib.resources as resources
 import json
 import pathlib
@@ -10,6 +9,7 @@ import subprocess
 import sys
 
 from . import __version__
+from .relay import latest, record
 
 
 def _template_root():
@@ -27,7 +27,7 @@ def _copy_resource_tree(src, dst):
 
 
 def init_project(name, destination, template="basic"):
-    if template not in ("basic", "empty"):
+    if template not in ("basic", "empty", "render"):
         raise SystemExit(f"Unknown template: {template}")
     if not name.strip() or name in (".", "..") or "/" in name or chr(92) in name:
         raise SystemExit("Use a single project name")
@@ -39,8 +39,8 @@ def init_project(name, destination, template="basic"):
     dest.mkdir(parents=True, exist_ok=True)
     base = _template_root()
     _copy_resource_tree(base.joinpath("project"), dest)
-    if template == "basic":
-        _copy_resource_tree(base.joinpath("basic"), dest)
+    if template != "empty":
+        _copy_resource_tree(base.joinpath(template), dest)
     for file in dest.rglob("*"):
         if file.is_file() and file.suffix.lower() in (".md", ".txt"):
             file.write_text(file.read_text().replace("{{PROJECT_NAME}}", name))
@@ -99,20 +99,9 @@ def _git(p, *args):
     return _run(["git", *args], cwd=p)
 
 
-def handoff(project, agent, summary):
-    hand = project / "HANDOFF.md"
-    if not (project / "PROJECT_STATE.md").exists():
-        raise SystemExit("PROJECT_STATE.md missing; initialize project first")
-    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    head = _git(project, "rev-parse", "--short", "HEAD")
-    status = _git(project, "status", "--short")
-    block = f"\n## Latest handoff — {now}\n\n- Last agent: {agent}\n- Summary: {summary}\n- Git HEAD: {head.stdout.strip() if head.returncode == 0 else 'not a git repository'}\n- Working tree:\n```text\n{status.stdout.strip() if status.returncode == 0 and status.stdout.strip() else ('clean' if status.returncode == 0 else 'not a git repository')}\n```\n- Validation: record only commands actually run in PROJECT_STATE.md.\n\n### Next agent checklist\n- Read AGENTS.md and SKILL.md.\n- Read PROJECT_STATE.md and this file.\n- Inspect Git status and recent commits.\n- Run `gbc-agent doctor`, build and tests as appropriate.\n- Preserve documented design decisions unless explicitly approved.\n"
-    hand.write_text(
-        (hand.read_text().rstrip() if hand.exists() else "# Agent Handoff")
-        + "\n"
-        + block
-    )
-    print(f"Updated {hand}")
+def handoff(project, agent, summary, next_task="", acceptance="", validation="NOT RUN"):
+    record(project, agent, summary, next_task, acceptance, validation)
+    print("Updated HANDOFF.md")
 
 
 def checkpoint(project, message):
@@ -158,7 +147,7 @@ def main(argv=None):
     x = sub.add_parser("init")
     x.add_argument("name")
     x.add_argument("--destination", default=".")
-    x.add_argument("--template", choices=("basic", "empty"), default="basic")
+    x.add_argument("--template", choices=("basic", "empty", "render"), default="basic")
     for cmd in ("doctor", "resume"):
         x = sub.add_parser(cmd)
         x.add_argument("--project", default=".")
@@ -166,6 +155,11 @@ def main(argv=None):
     x.add_argument("--project", default=".")
     x.add_argument("--agent", required=True)
     x.add_argument("--summary", required=True)
+    x.add_argument("--next-task", default="")
+    x.add_argument("--acceptance", default="")
+    x.add_argument("--validation", default="NOT RUN")
+    x = sub.add_parser("relay")
+    x.add_argument("--project", default=".")
     x = sub.add_parser("checkpoint")
     x.add_argument("--project", default=".")
     x.add_argument("-m", "--message", default="chore: checkpoint before agent handoff")
@@ -195,12 +189,17 @@ def main(argv=None):
     if a.cmd == "doctor":
         return doctor(p)
     if a.cmd == "handoff":
-        handoff(p, a.agent, a.summary)
+        handoff(p, a.agent, a.summary, a.next_task, a.acceptance, a.validation)
         return 0
     if a.cmd == "checkpoint":
         checkpoint(p, a.message)
         return 0
+    if a.cmd == "relay":
+        data = latest(p)
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return 0 if data["status"] == "ready" else 1
     if a.cmd == "resume":
+        print("Handoff status:", latest(p)["status"])
         resume(p)
         return 0
     return 2

@@ -31,3 +31,6 @@ Use `scripts/devkit.py --help` for inspection and emulator automation. MCP entry
 
 ## Asset workflow (0.3.0)
 Use `gbc-agent assets sheet.png --out art --kind bg --budget 128` or MCP export_assets. Read docs/ASSETS.md. Preserve source art, check report.json, include art.h and test the compiled scene. For an OBJ sheet use --kind obj and reserve slot zero. Never treat the map as OAM or discard flip flags. Run tests/integration.py after changes to the DevKit.
+
+## Rendering and relay (0.4.0)
+For a CGB horizontal scene, start with `gbc-agent init Drive --template render`. Preserve the horizon timing guard, streamed column lookahead and 8×8 OAM assumptions. Recheck line occupancy and reference frames after edits. Use `gbc-agent relay` before resuming a task. Read docs/AGENT-HANDOFF.md for input coverage and evidence requirements.

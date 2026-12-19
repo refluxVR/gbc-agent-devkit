@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+- Added the CGB render template and visual and OAM regression tests.
+- Shared structured handoffs between CLI and MCP with drift checks.
+- Documented a repeatable cross-agent evaluation protocol.
+
 ## 0.3.0
 - Added the PNG-to-GBDK pipeline and export_assets MCP tool.
 - Unified installed and checkout commands and enforced ROM global checksums.
