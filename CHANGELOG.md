@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+- Added the PNG-to-GBDK pipeline and export_assets MCP tool.
+- Unified installed and checkout commands and enforced ROM global checksums.
+- Added full stdio, ROM build, sprite motion and pixel comparison checks.
+- Added a Linux CI workflow and updated project ignores.
+
 ## 0.2.0 — 2026-12-19
 - Added cross-agent project template with AGENTS.md, GEMINI.md and CLAUDE.md.
 - Added durable PROJECT_STATE.md and HANDOFF.md.
@@ -8,3 +14,10 @@
 - Expanded MCP server with project context and handoff tools.
 - Added handoff protocol and CLI documentation.
 - Added workflow tests; no GBDK build, emulator integration, MCP runtime, or physical hardware test is claimed.
+
+## 0.2.1
+- Fixed installed CLI template lookup by packaging project and basic templates as package resources.
+- `gbc-agent init` now creates a runnable basic GBDK C project by default; `--template empty` creates a documentation-only project.
+- Added `gbc-agent-mcp` entry point and moved MCP server into the installable Python package.
+- Added explicit GBDK compiler detection to `doctor`.
+- Validation in this build environment: CLI editable installation and init/resume/handoff smoke test PASS; existing unit tests 4/4 PASS; GBDK compile, PyBoy execution and MCP client integration BLOCKED because the required binaries/packages are not present and network package installation is unavailable.

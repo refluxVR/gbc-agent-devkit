@@ -1,56 +1,58 @@
-# GBC Agent DevKit v0.2.0
+# GBC Agent DevKit v0.3.0
 
-An open-source, model-agnostic workflow and starter toolkit for developing Game Boy / Game Boy Color games with AI coding agents. It is independent of ModRetro and OpenAI, and does not provide cartridge flashing or proprietary device APIs.
-
-## What's new in v0.2.0
-- Cross-agent project contract: one canonical `AGENTS.md`, with Gemini and Claude entrypoints.
-- Durable project memory: `PROJECT_STATE.md` and `HANDOFF.md`.
-- `gbc-agent` CLI: initialize projects, inspect local prerequisites, resume context, record handoffs, and create Git checkpoints.
-- Project template with explicit validation ledger and hardware/resource budgets.
-- Packaging as an installable Python CLI; optional emulator and MCP dependencies remain optional.
+Develop Game Boy Color games with a shared project folder, a Python CLI and an optional local MCP server. Keep source, design decisions and test evidence together when switching coding agents. MIT licensed. Independent of Nintendo, ModRetro and AI providers. No device connection or flashing.
 
 ## Quick start
-```bash
+
+Install Python 3.10+, Git, Make and [GBDK-2020](https://github.com/gbdk-2020/gbdk-2020/releases). Set GBDK_HOME to the folder containing bin/lcc. Run these commands from the extracted toolkit on macOS or Linux.
+
+```sh
 python3 -m venv .venv
 . .venv/bin/activate
-pip install -e .
-gbc-agent init ExampleGame --destination ~/Games
-cd ~/Games/ExampleGame
-# Fill in PROJECT_STATE.md and initialize Git
-git init
+python -m pip install ".[emulator,mcp]"
+export GBDK_HOME="/absolute/path/to/gbdk"
+gbc-agent init ExampleGame
+cd ExampleGame
 gbc-agent doctor
+make
+python -m gbc_agent_devkit.devkit inspect game.gbc
+python -m gbc_agent_devkit.devkit test game.gbc --frames 222 --inputs none:150,right:30,none:6,left:30,none:6
+```
+
+The basic ROM displays a movable sprite. Inspect the screenshots under artifacts/. A generic smoke test records frames. The integration suite also checks movement and pixels. Install with `python -m pip install .` for the CLI and PNG exporter alone. Doctor checks the full setup and returns nonzero for missing extras.
+
+## New in 0.3.0
+
+Convert a static PNG with `gbc-agent assets stage.png --kind bg --out art`. Get 2bpp patterns, a tile map, CGB attributes, RGB555 palettes, a GBDK header and a budget report. See [asset guide](docs/ASSETS.md) for limits and C code.
+
+## Switch coding agents
+
+Read AGENTS.md, SKILL.md, PROJECT_STATE.md and HANDOFF.md. For clients without Markdown imports, ask them to open AGENTS.md explicitly. Update the design and test ledger before recording a handoff.
+
+```sh
+gbc-agent handoff --agent Codex --summary "Tested the first scene. Next check sprite overlap."
 gbc-agent resume
 ```
 
-## Cross-agent handoff
-Work in the same project directory. Before switching agents:
-```bash
-gbc-agent handoff --agent Codex --summary "Implemented stage select and vehicle tuning"
-gbc-agent checkpoint -m "chore: checkpoint before Gemini handoff"
+Git is optional for history. Initialize a repository inside the game folder to track it independently. Review git status before using checkpoint, which stages and commits all changes. Check file names in handoff notes and remove sensitive information before sharing. Use separate worktrees for simultaneous edits. [CLI](docs/CLI.md) · [Handoff](docs/AGENT-HANDOFF.md)
+
+## MCP over stdio
+
+Configure the absolute path to gbc-agent-mcp in your virtual environment, and pass GBDK_HOME to the server process.
+
+```json
+{"mcpServers":{"gbc":{"command":"/absolute/kit/.venv/bin/gbc-agent-mcp","args":["--root","/absolute/game"],"env":{"GBDK_HOME":"/absolute/gbdk"}}}}
 ```
-Start Gemini CLI, Claude Code, Codex, Cursor, or another agent in that directory. Ask it to read `AGENTS.md`, `SKILL.md`, `PROJECT_STATE.md`, and `HANDOFF.md` before editing. Gemini/Claude entrypoint files reference `AGENTS.md`; verify your client supports Markdown file inclusion, otherwise copy the shared instructions or configure its project rules to include that file.
 
-`gbc-agent resume` prints the project context and Git status for easy transfer. `gbc-agent doctor` reports available tools; missing optional dependencies are reported, not installed automatically.
+Tools include get_project_context, prepare_handoff, build_project, inspect_rom, smoke_test and export_assets. Use only trusted projects. Make executes local project commands with your permissions. The project root check does not sandbox builds.
 
-## Git safety
-`checkpoint` stages and commits all changes in the project. Review `git status` first; do not use it if unrelated or sensitive files are present. The tool never pushes or publishes. For parallel agents, use separate Git worktrees/branches rather than concurrent edits to one working tree.
+## Verification
 
-## Build and test
-Install GBDK-2020 separately and set `GBDK_HOME`. The starter template and original `scripts/devkit.py` provide Makefile build, ROM inspection and optional PyBoy smoke-test functions. The smoke test is not gameplay verification. Run the kit's tests with:
-```bash
+From the toolkit root after full installation, run both commands.
+
+```sh
 python -m unittest discover -s tests -v
+python tests/integration.py
 ```
 
-## MCP
-`scripts/server.py` exposes build, ROM inspection, smoke-test, project-context and handoff tools over stdio when the optional MCP SDK is installed. Configure it per your MCP client's documentation. Build runs the project's Makefile with your local permissions: only run it on trusted projects, preferably inside a sandbox. The server's `--root` restriction is not a security sandbox.
-
-See [docs/CLI.md](docs/CLI.md) for the command reference and [docs/AGENT-HANDOFF.md](docs/AGENT-HANDOFF.md) for the full handoff protocol.
-
-## Reproducibility
-Pin the exact GBDK release, Python version, dependency versions, build flags and emulator version in each game's `PROJECT_STATE.md`. Keep generated ROMs/screenshots in ignored output folders. Use a lockfile/container image for strict reproducibility; this starter does not yet ship a pinned compiler binary or container image.
-
-## Scope and status
-The CLI and handoff scaffolding are implemented. Actual compilation, PyBoy, MCP integration, Chromatic compatibility and physical hardware validation must be run on the target development machine. No claim of hardware validation is made by this release.
-
-## License
-MIT. Third-party tools retain their own licenses. Not affiliated with ModRetro, OpenAI, Nintendo, or any AI provider.
+[Validation report](docs/VALIDATION-REPORT-v0.3.0.md) · [Release notes](docs/RELEASE-v0.3.0.md) · [Changelog](CHANGELOG.md)

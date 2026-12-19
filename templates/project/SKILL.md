@@ -19,3 +19,6 @@ Use the GBC Agent DevKit workflow and the repository's hardware target. Prefer G
 - Treat raster effects, parallax, sprite multiplexing, tile streaming and sprite stacking as hardware-sensitive techniques: prototype and test on target emulators and hardware.
 - Do not assume emulator success proves Chromatic compatibility. Record exact emulator/version and test scope.
 - Preserve deterministic input traces for reproducible QA.
+
+## Asset conversion
+Use `gbc-agent assets input.png --kind bg --out art` for opaque tile maps or `--kind obj` for 8x8 sprites. Write each export to a new folder. Check report.json, palette and tile budgets before linking. Consume the flip flags and palette IDs in art_attr. OBJ index zero is transparent. Use a CGB path for color attributes and test any DMG fallback separately.

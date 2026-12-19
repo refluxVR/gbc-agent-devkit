@@ -28,3 +28,6 @@ Use this skill for original GBC games, including ModRetro Chromatic targets. Nev
 
 ## Tools
 Use `scripts/devkit.py --help` for inspection and emulator automation. MCP entry point: `python scripts/server.py --root /absolute/project`. Tools are scoped to that root. Only run builds from trusted projects. See README for installation and limitations.
+
+## Asset workflow (0.3.0)
+Use `gbc-agent assets sheet.png --out art --kind bg --budget 128` or MCP export_assets. Read docs/ASSETS.md. Preserve source art, check report.json, include art.h and test the compiled scene. For an OBJ sheet use --kind obj and reserve slot zero. Never treat the map as OAM or discard flip flags. Run tests/integration.py after changes to the DevKit.

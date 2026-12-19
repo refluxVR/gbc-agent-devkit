@@ -9,3 +9,7 @@ Install from the repository root with `pip install -e .`.
 - `gbc-agent checkpoint [-m MESSAGE] [--project DIR]`: stage and commit all project changes. Review `git status` first; this is intentionally explicit and does not push.
 
 For concurrent agents, prefer isolated Git worktrees and review commits before merging.
+
+- `gbc-agent init NAME --template empty` creates context files only. Default basic also supplies a Makefile and C source.
+- `gbc-agent assets PNG --out DIR [--kind bg|obj] [--budget N] [--no-flips]` exports an 8×8 grid. See [asset guide](ASSETS.md).
+- `gbc-agent-mcp --root DIR` starts the stdio server after installation with the mcp extra.
