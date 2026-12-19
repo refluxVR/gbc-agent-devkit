@@ -18,3 +18,7 @@ For concurrent agents, prefer isolated Git worktrees and review commits before m
 - `gbc-agent init Drive --template render` includes a CGB renderer and interactive scene.
 - `gbc-agent handoff` also accepts --next-task, --acceptance and --validation.
 - `gbc-agent relay` reads JSON task status. See [handoff protocol](AGENT-HANDOFF.md).
+
+## 0.4.1
+- `gbc-agent bootstrap [--project DIR] [--platform auto|generic|all|antigravity|grok|claude|codex|cursor] [--revision SHA] [--dry-run|--setup]` adds missing integration files. See [bootstrap guide](BOOTSTRAP.md).
+- `gbc-agent verify` builds and plays a disposable probe. It requires the full development environment.

@@ -1,8 +1,12 @@
-# GBC Agent DevKit v0.4.0
+# GBC Agent DevKit v0.4.1
 
 Develop Game Boy Color games with a shared project folder, a Python CLI and an optional local MCP server. Keep source, design decisions and test evidence together when switching coding agents. MIT licensed. Independent of Nintendo, ModRetro and AI providers. No device connection or flashing.
 
-## Quick start
+## Connect an existing game or cloud repository
+
+Follow the [one-time setup guide](docs/BOOTSTRAP.md) for Antigravity Web, Claude Code, Grok, Cursor or Codex. Bootstrap with `--platform all --setup` from a separate DevKit checkout. New sessions use `bash scripts/gbc.sh setup`. Toolchain verification runs in a temporary directory.
+
+## Standalone quick start
 
 Install Python 3.10+, Git, Make and [GBDK-2020](https://github.com/gbdk-2020/gbdk-2020/releases). Set GBDK_HOME to the folder containing bin/lcc. Run these commands from the extracted toolkit on macOS or Linux.
 
@@ -21,7 +25,7 @@ python -m gbc_agent_devkit.devkit test game.gbc --frames 222 --inputs none:150,r
 
 The basic ROM displays a movable sprite. Inspect the screenshots under artifacts/. A generic smoke test records frames. The integration suite also checks movement and pixels. Install with `python -m pip install .` for the CLI and PNG exporter alone. Doctor checks the full setup and returns nonzero for missing extras.
 
-## New in 0.4.0
+## Rendering example
 
 Try `gbc-agent init Drive --template render` in a new directory, then run make inside Drive. The CGB example includes parallax, streamed road columns, a layered vehicle and a palette switch. See [rendering and test limits](docs/RELEASE-v0.4.0.md).
 
@@ -60,4 +64,4 @@ python -m unittest discover -s tests -v
 python tests/integration.py
 ```
 
-[Validation report](docs/RELEASE-v0.4.0.md#validation) · [Release notes](docs/RELEASE-v0.4.0.md) · [Changelog](CHANGELOG.md)
+[Validation report](docs/RELEASE-v0.4.1.md#validation) · [Release notes](docs/RELEASE-v0.4.1.md) · [Changelog](CHANGELOG.md)

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.1
+- Added multi-agent repository bootstrap, cloud setup, pinned dependencies and a disposable verification command. See [setup](docs/BOOTSTRAP.md).
+
 ## 0.4.0
 - Added the CGB render template and visual and OAM regression tests.
 - Shared structured handoffs between CLI and MCP with drift checks.

@@ -169,7 +169,45 @@ def main(argv=None):
     x.add_argument("--kind", choices=["bg", "obj"], default="bg")
     x.add_argument("--no-flips", action="store_true")
     x.add_argument("--budget", type=int, default=256)
+    x = sub.add_parser("bootstrap")
+    x.add_argument("--project", default=".")
+    x.add_argument(
+        "--platform",
+        choices=[
+            "auto",
+            "all",
+            "generic",
+            "antigravity",
+            "cursor",
+            "claude",
+            "grok",
+            "codex",
+        ],
+        default="auto",
+    )
+    x.add_argument("--revision")
+    opts = x.add_mutually_exclusive_group()
+    opts.add_argument("--dry-run", action="store_true")
+    opts.add_argument("--setup", action="store_true")
+    sub.add_parser("verify")
     a = ap.parse_args(argv)
+    if a.cmd in ("bootstrap", "verify"):
+        from .bootstrap import bootstrap, verify
+
+        try:
+            result = (
+                verify()
+                if a.cmd == "verify"
+                else bootstrap(a.project, a.platform, a.revision, a.dry_run)
+            )
+        except (ValueError, ImportError, OSError, subprocess.SubprocessError) as exc:
+            ap.error(str(exc))
+        print(json.dumps(result, indent=2), flush=True)
+        if a.cmd == "bootstrap" and a.setup:
+            return subprocess.run(
+                ["bash", "scripts/gbc.sh", "setup"], cwd=a.project
+            ).returncode
+        return 0
     if a.cmd == "assets":
         from .assets import export
 

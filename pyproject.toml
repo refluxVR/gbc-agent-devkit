@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gbc-agent-devkit"
-version = "0.4.0"
+version = "0.4.1"
 description = "Cross-agent development workflow and tooling for Game Boy Color projects"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -28,4 +28,4 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-gbc_agent_devkit = ["templates/**/*", "templates/*"]
+gbc_agent_devkit = ["cloud/*", "templates/**/*", "templates/*"]

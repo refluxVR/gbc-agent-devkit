@@ -34,3 +34,6 @@ Use `gbc-agent assets sheet.png --out art --kind bg --budget 128` or MCP export_
 
 ## Rendering and relay (0.4.0)
 For a CGB horizontal scene, start with `gbc-agent init Drive --template render`. Preserve the horizon timing guard, streamed column lookahead and 8×8 OAM assumptions. Recheck line occupancy and reference frames after edits. Use `gbc-agent relay` before resuming a task. Read docs/AGENT-HANDOFF.md for input coverage and evidence requirements.
+
+## Existing game repositories (0.4.1)
+From the game root use an external DevKit checkout and follow docs/BOOTSTRAP.md. Preview changes with --dry-run. Preserve existing code, report collisions, and distinguish the disposable setup probe from game-specific validation. Use a generic profile for command-line-only clients.
