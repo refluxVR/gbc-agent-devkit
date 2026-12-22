@@ -190,7 +190,31 @@ def main(argv=None):
     opts.add_argument("--dry-run", action="store_true")
     opts.add_argument("--setup", action="store_true")
     sub.add_parser("verify")
+    x = sub.add_parser("cart-check", help="Check a ROM, reserved tail and offline dump")
+    x.add_argument("rom")
+    x.add_argument("--readback")
+    x.add_argument("--reserve-kib", type=int, default=0)
+    x.add_argument("--fill", type=lambda n: int(n, 0), default=255)
+    x = sub.add_parser("qa", help="Replay a JSON suite of PyBoy routes")
+    x.add_argument("rom")
+    x.add_argument("plan")
+    x.add_argument("--output", default="artifacts")
+    x.add_argument("--save", help="Existing raw battery SRAM fixture")
     a = ap.parse_args(argv)
+    if a.cmd in ("cart-check", "qa"):
+        from .cartridge import cart_check
+        from .qa import run_suite
+
+        try:
+            result = (
+                cart_check(a.rom, a.readback, a.reserve_kib, a.fill)
+                if a.cmd == "cart-check"
+                else run_suite(a.rom, a.plan, a.output, a.save)
+            )
+        except (ValueError, ImportError, OSError, RuntimeError) as exc:
+            ap.error(str(exc))
+        print(json.dumps(result, indent=2))
+        return int(bool(result["errors"]))
     if a.cmd in ("bootstrap", "verify"):
         from .bootstrap import bootstrap, verify
 

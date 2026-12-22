@@ -37,3 +37,7 @@ For a CGB horizontal scene, start with `gbc-agent init Drive --template render`.
 
 ## Existing game repositories (0.4.1)
 From the game root use an external DevKit checkout and follow docs/BOOTSTRAP.md. Preview changes with --dry-run. Preserve existing code, report collisions, and distinguish the disposable setup probe from game-specific validation. Use a generic profile for command-line-only clients.
+
+## Route and cartridge checks (0.5.0)
+Use `gbc-agent qa game.gbc routes.json` for repeatable regressions. Start with a capture such as `[{"name":"boot","steps":[{"frames":150,"check":{}}]}]`. Review the screenshot before setting check.rgb_sha256. Give each route a fresh boot, hold keys across steps by repeating the keys list, and assert game state after transitions. Record failed, passed and capture-only routes separately. Add a step such as `{"frames":30,"watch":{"region":[0,0,160,8],"stable":true,"audio":"record"}}` to check the HUD and record stereo output on PyBoy 2.9+. Compare motion against an idle control before attributing it to a button. Use --save only with a backed-up raw SRAM fixture.
+Use `gbc-agent cart-check game.gbc --readback dump.gbc` for independent offline dumps. Set --reserve-kib only for an explicit layout requirement. Keep dumps and player saves private. Test power cycles and audio separately on hardware.

@@ -1,0 +1,18 @@
+[
+  {
+    "name": "move and return",
+    "max_line": 10,
+    "steps": [
+      {"frames": 150, "check": {"memory": {"0xfe01": 80}}},
+      {"frames": 30, "keys": ["right", "a"],
+       "watch": {"region": [64, 48, 64, 24], "first_change_by": 5, "max_unchanged": 4}},
+      {"frames": 6, "check": {"memory": {"0xfe01": 110}}},
+      {"frames": 30, "keys": ["left"]},
+      {"frames": 6, "check": {"memory": {"0xfe01": 80}}}
+    ]
+  },
+  {
+    "name": "inspect initial sprite",
+    "steps": [{"frames": 150, "check": {"region": [72, 56, 8, 8]}}]
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "name": "road scroll through repeated wraps",
+    "max_line": 10,
+    "steps": [
+      {"frames": 160},
+      {"frames": 10, "keys": ["right"], "watch": {"region": [0, 104, 160, 8], "first_change_by": 6}},
+      {"frames": 5000, "keys": ["right"], "watch": {"region": [0, 104, 160, 8], "max_unchanged": 0, "sequence_sha256": "b48fe2ad306e605ecf9a3d39b4b01249f177fd91f0cdebda70c3e915f693a874"}},
+      {"frames": 10},
+      {"frames": 60, "watch": {"region": [0, 104, 160, 8], "stable": true}}
+    ]
+  }
+]

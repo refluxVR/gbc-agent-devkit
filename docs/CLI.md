@@ -22,3 +22,8 @@ For concurrent agents, prefer isolated Git worktrees and review commits before m
 ## 0.4.1
 - `gbc-agent bootstrap [--project DIR] [--platform auto|generic|all|antigravity|grok|claude|codex|cursor] [--revision SHA] [--dry-run|--setup]` adds missing integration files. See [bootstrap guide](BOOTSTRAP.md).
 - `gbc-agent verify` builds and plays a disposable probe. It requires the full development environment.
+
+## 0.5.0
+- `gbc-agent qa ROM PLAN.json [--save RAW.sav] [--output DIR]` runs PyBoy routes. MCP equivalent `run_qa(rom, plan, save=None)`.
+- `gbc-agent cart-check ROM [--readback DUMP] [--reserve-kib N] [--fill 0xff]` checks a release offline. MCP equivalent `cart_check(rom, readback=None, reserve_kib=0, fill=255)`.
+- Both commands work after setup with `bash scripts/gbc.sh` in place of `gbc-agent` on a 0.5.0 checkout. See [plan format and limitations](RELEASE-v0.5.0.md).

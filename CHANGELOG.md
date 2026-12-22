@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+- Added a fixed-point perspective demo, frame-by-frame motion checks, RGB sequence comparisons and stereo WAV recording.
+- Added JSON route playback with simultaneous inputs, RGB and memory assertions, OAM sampling, isolated battery fixtures and per-run evidence.
+- Added strict offline readback comparison and optional ROM tail checks. Both workflows are available via CLI and MCP. See [examples](docs/RELEASE-v0.5.0.md).
+
 ## 0.4.1
 - Added multi-agent repository bootstrap, cloud setup, pinned dependencies and a disposable verification command. See [setup](docs/BOOTSTRAP.md).
 

@@ -5,7 +5,10 @@ import pathlib
 
 
 def inspect(path):
-    b = pathlib.Path(path).read_bytes()
+    return inspect_bytes(pathlib.Path(path).read_bytes())
+
+
+def inspect_bytes(b):
     if len(b) < 0x150:
         raise ValueError("ROM too short")
     c = 0

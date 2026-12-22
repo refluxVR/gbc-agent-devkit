@@ -1,0 +1,20 @@
+[
+  {
+    "name": "rotate with cue and brake",
+    "max_line": 10,
+    "steps": [
+      {"frames": 160, "check": {"rgb_sha256": "b386753e501b8d7a67c9bceebe47779479ac62f61d89987523f2c1aea9cc4d86"}},
+      {"frames": 12, "watch": {"stable": true, "audio": "quiet"}},
+      {"frames": 64, "keys": ["right", "a"], "watch": {"region": [0, 8, 160, 136], "first_change_by": 6, "max_unchanged": 3, "audio": "active"}},
+      {"frames": 6},
+      {"frames": 30, "watch": {"stable": true, "audio": "quiet"}, "check": {"rgb_sha256": "b386753e501b8d7a67c9bceebe47779479ac62f61d89987523f2c1aea9cc4d86"}}
+    ]
+  },
+  {
+    "name": "fixed status strip",
+    "steps": [
+      {"frames": 160},
+      {"frames": 64, "keys": ["right", "a"], "watch": {"region": [0, 0, 160, 8], "stable": true}}
+    ]
+  }
+]

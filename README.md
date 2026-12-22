@@ -1,4 +1,4 @@
-# GBC Agent DevKit v0.4.1
+# GBC Agent DevKit v0.5.0
 
 Develop Game Boy Color games with a shared project folder, a Python CLI and an optional local MCP server. Keep source, design decisions and test evidence together when switching coding agents. MIT licensed. Independent of Nintendo, ModRetro and AI providers. No device connection or flashing.
 
@@ -24,6 +24,12 @@ python -m gbc_agent_devkit.devkit test game.gbc --frames 222 --inputs none:150,r
 ```
 
 The basic ROM displays a movable sprite. Inspect the screenshots under artifacts/. A generic smoke test records frames. The integration suite also checks movement and pixels. Install with `python -m pip install .` for the CLI and PNG exporter alone. Doctor checks the full setup and returns nonzero for missing extras.
+
+## Replay routes and verify a release
+
+Run `gbc-agent qa game.gbc routes.json` to replay simultaneous inputs, check pixels and memory, and sample sprites per line. Start with the [basic example](docs/qa-basic.json). Each route boots independently. Use `gbc-agent cart-check game.gbc --readback dump.gbc` to compare an offline dump bank by bank. [QA and cartridge guide](docs/RELEASE-v0.5.0.md)
+
+Try [Orbit](examples/orbit/main.c) for fixed-point perspective, held-button timing and stereo cues. Build with `make -C examples/orbit` and run `gbc-agent qa examples/orbit/game.gbc examples/orbit/routes.json` with PyBoy 2.9+.
 
 ## Rendering example
 
@@ -53,7 +59,7 @@ Configure the absolute path to gbc-agent-mcp in your virtual environment, and pa
 {"mcpServers":{"gbc":{"command":"/absolute/kit/.venv/bin/gbc-agent-mcp","args":["--root","/absolute/game"],"env":{"GBDK_HOME":"/absolute/gbdk"}}}}
 ```
 
-Tools include get_project_context, prepare_handoff, build_project, inspect_rom, smoke_test and export_assets. Use only trusted projects. Make executes local project commands with your permissions. The project root check does not sandbox builds.
+Tools include get_project_context, prepare_handoff, build_project, inspect_rom, smoke_test, export_assets, run_qa and cart_check. Use only trusted projects. Make executes local project commands with your permissions. The project root check does not sandbox builds.
 
 ## Verification
 
@@ -64,4 +70,4 @@ python -m unittest discover -s tests -v
 python tests/integration.py
 ```
 
-[Validation report](docs/RELEASE-v0.4.1.md#validation) · [Release notes](docs/RELEASE-v0.4.1.md) · [Changelog](CHANGELOG.md)
+[Validation report](docs/RELEASE-v0.5.0.md#validation) · [Release notes](docs/RELEASE-v0.5.0.md) · [Changelog](CHANGELOG.md)

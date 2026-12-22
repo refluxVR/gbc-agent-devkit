@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import wave
 from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
@@ -107,6 +108,41 @@ async def run(root):
         a, _, b, _, c = map(position, trace["screenshots"])
         print("sprite x", a, b, c)
         assert b - a == 30 and c == a
+        plan = game / "routes.json"
+        shutil.copyfile(
+            Path(__file__).resolve().parents[1] / "docs/qa-basic.json", plan
+        )
+        shutil.copyfile(game / "game.gbc", game / "dump.gbc")
+        cart = await call("cart_check", rom="game.gbc", readback="dump.gbc")
+        assert not cart["errors"] and cart["readback"]["sha256"] == cart["sha256"]
+        for key in ("rom", "plan", "save"):
+            args = {"rom": "game.gbc", "plan": "routes.json", key: "../outside"}
+            rejected = await session.call_tool("run_qa", args)
+            assert rejected.isError and "outside project" in str(rejected.content)
+        run = await call("run_qa", rom="game.gbc", plan="routes.json")
+        assert run["passed"] == run["captured"] == 1 and not run["errors"], run
+        report = json.loads(Path(run["report"]).read_bytes())
+        routes = json.loads(plan.read_bytes())
+        digest = report["routes"][1]["checkpoints"][0]["rgb_sha256"]
+        routes[1]["steps"][0]["check"]["rgb_sha256"] = digest
+        routes[0]["steps"][0]["check"]["memory"]["0xfe01"] = 0
+        plan.write_text(json.dumps(routes))
+        bad = await asyncio.to_thread(
+            subprocess.run,
+            ["gbc-agent", "qa", "game.gbc", "routes.json"],
+            check=False,
+            cwd=game,
+            capture_output=True,
+        )
+        assert bad.returncode == 1, bad.stderr
+        rerun = json.loads(bad.stdout)
+        assert (
+            rerun["failed"] == rerun["passed"] == 1 and rerun["report"] != run["report"]
+        )
+        routes[1]["steps"][0]["check"]["rgb_sha256"] = "0" * 64
+        plan.write_text(json.dumps(routes))
+        assert (await call("run_qa", rom="game.gbc", plan="routes.json"))["failed"] == 2
+        print("PASS: dump, MCP routes, CLI failure, RGB regression")
         # Four orientations of a test pattern with two disjoint palettes.
         im = Image.new("RGB", (160, 144))
         for y in range(144):
@@ -149,6 +185,58 @@ void main(void) {
         print("PASS: 23040 pixels")
 
 
+def save_test(root):
+    # Load a battery-backed byte, then overwrite it inside the emulator.
+    (root / "save.c").write_text("""#include <gb/gb.h>
+void main(void) {
+    ENABLE_RAM;
+    *(volatile UINT8 *)0xc800 = *(volatile UINT8 *)0xa000;
+    *(volatile UINT8 *)0xa000 = 0;
+    while (1) vsync();
+}
+""")
+    lcc = Path(os.environ["GBDK_HOME"]) / "bin/lcc"
+    subprocess.run(
+        [lcc, "-Wm-yc", "-Wm-yt0x1B", "-Wm-ya1", "-o", "save.gbc", "save.c"],
+        cwd=root,
+        check=True,
+    )
+    fixture = root / "old.sav"
+    fixture.write_bytes(b"X" * 8192)
+    steps = [{"frames": 150, "check": {"memory": {"0xc800": 88}}}]
+    (root / "save.json").write_text(
+        json.dumps([{"name": name, "steps": steps} for name in ("first", "second")])
+    )
+    args = ["gbc-agent", "qa", "save.gbc", "save.json", "--save", "old.sav"]
+    result = json.loads(subprocess.check_output(args, cwd=root))
+    assert result["passed"] == 2 and fixture.read_bytes() == b"X" * 8192
+    fixture.write_bytes(b"invalid")
+    assert (
+        subprocess.run(args, cwd=root, capture_output=True, check=False).returncode == 2
+    )
+    print("PASS: isolated MBC5 battery fixture, invalid length rejected")
+
+
+def orbit_test(root):
+    game = root / "orbit"
+    shutil.copytree(Path(__file__).resolve().parents[1] / "examples/orbit", game)
+    subprocess.run(["make", "-B"], cwd=game, check=True)
+    args = ["gbc-agent", "qa", "game.gbc", "routes.json"]
+    cue = json.loads(subprocess.check_output(args, cwd=game))
+    assert cue["passed"] == 2
+    folder = game / Path(cue["report"]).parent
+    route = json.loads((folder / "report.json").read_text())["routes"][0]
+    before, after = route["checkpoints"]
+    assert before["rgb_sha256"] == after["rgb_sha256"]
+    watches = route["watches"]
+    assert [bool(w["active_frames"]) for w in watches] == [False, True, False]
+    assert watches[1]["changed_frames"] >= 60
+    with wave.open(str(folder / watches[1]["wav"])) as f:
+        assert f.getnchannels() == 2 and f.getsampwidth() == 2
+        assert f.getnframes() == watches[1]["stereo_samples"] > 0
+    print("PASS: orbit, stable strip, quiet / tone / quiet WAV", watches[1])
+
+
 def render_test(root):
     import hashlib
 
@@ -165,6 +253,18 @@ def render_test(root):
     assert not meta["errors"] and meta["cgb_flag"] == "0xc0"
     trace = test(
         rom, 520, game / "artifacts", "none:160,right:160,none:10,a:20,left:160,none:10"
+    )
+    plan = Path(__file__).resolve().parents[1] / "docs/qa-render.json"
+    replay = json.loads(
+        subprocess.check_output(["gbc-agent", "qa", rom, plan], cwd=game)
+    )
+    route = json.loads(Path(replay["report"]).read_text())["routes"][0]
+    assert route["watches"][1]["changed_frames"] == 5000
+    assert route["watches"][2]["changed_frames"] == 0
+    assert route["oam_peak"]["count"] == 8
+    print(
+        "PASS: motion, 5000-frame scroll, stable stop",
+        route["watches"][1]["sequence_sha256"],
     )
     # Count OAM use on every line and verify per-frame scroll after warm-up.
     from pyboy import PyBoy
@@ -210,4 +310,6 @@ if __name__ == "__main__":
         raise RuntimeError("Disable Python optimization to run checks")
     with tempfile.TemporaryDirectory() as d:
         asyncio.run(run(Path(d)))
+        save_test(Path(d))
+        orbit_test(Path(d))
         render_test(Path(d))

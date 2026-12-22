@@ -22,3 +22,7 @@ Use the GBC Agent DevKit workflow and the repository's hardware target. Prefer G
 
 ## Asset conversion
 Use `gbc-agent assets input.png --kind bg --out art` for opaque tile maps or `--kind obj` for 8x8 sprites. Write each export to a new folder. Check report.json, palette and tile budgets before linking. Consume the flip flags and palette IDs in art_attr. OBJ index zero is transparent. Use a CGB path for color attributes and test any DMG fallback separately.
+
+## Route and cartridge checks (0.5.0)
+Use `gbc-agent qa game.gbc routes.json` for repeatable regressions. Start with a capture such as `[{"name":"boot","steps":[{"frames":150,"check":{}}]}]`. Review the screenshot before setting check.rgb_sha256. Give each route a fresh boot, hold keys across steps by repeating the keys list, and assert game state after transitions. Record failed, passed and capture-only routes separately. Add a step such as `{"frames":30,"watch":{"region":[0,0,160,8],"stable":true,"audio":"record"}}` to check the HUD and record stereo output on PyBoy 2.9+. Compare motion against an idle control before attributing it to a button. Use --save only with a backed-up raw SRAM fixture.
+Use `gbc-agent cart-check game.gbc --readback dump.gbc` for independent offline dumps. Set --reserve-kib only for an explicit layout requirement. Keep dumps and player saves private. Test power cycles and audio separately on hardware.

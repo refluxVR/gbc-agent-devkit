@@ -65,6 +65,32 @@ def create_server(root: pathlib.Path):
         """Run deterministic emulator input and save screenshots under artifacts."""
         return test(scoped(rom), frames, scoped("artifacts"), inputs)
 
+    @app.tool(name="cart_check")
+    def check_cart(
+        rom: str, readback: str | None = None, reserve_kib: int = 0, fill: int = 255
+    ) -> dict:
+        """Check ROM integrity, optional reserved tail and exact offline dump."""
+        from .cartridge import cart_check
+
+        return cart_check(
+            scoped(rom),
+            scoped(readback) if readback is not None else None,
+            reserve_kib,
+            fill,
+        )
+
+    @app.tool()
+    def run_qa(rom: str, plan: str, save: str | None = None) -> dict:
+        """Replay project JSON routes with optional raw SRAM. Inspect failed and captured counts."""
+        from .qa import run_suite
+
+        return run_suite(
+            scoped(rom),
+            scoped(plan),
+            scoped("artifacts"),
+            scoped(save) if save is not None else None,
+        )
+
     @app.tool()
     def build_project() -> dict:
         """Run make in the trusted project root; executes project build commands."""
