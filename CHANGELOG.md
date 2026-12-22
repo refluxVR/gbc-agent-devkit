@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.0
+- Added offline Git privacy checks for CLI and MCP, with optional local pre-commit, commit-msg and pre-push hooks. See the [privacy guide](docs/PRIVACY.md).
+
 ## 0.5.0
 - Added a fixed-point perspective demo, frame-by-frame motion checks, RGB sequence comparisons and stereo WAV recording.
 - Added JSON route playback with simultaneous inputs, RGB and memory assertions, OAM sampling, isolated battery fixtures and per-run evidence.

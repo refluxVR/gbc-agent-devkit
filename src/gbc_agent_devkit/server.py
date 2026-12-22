@@ -56,6 +56,20 @@ def create_server(root: pathlib.Path):
         }
 
     @app.tool()
+    def privacy_check(staged: bool = False, base: str | None = None) -> dict:
+        """Read-only Git privacy audit. Findings omit paths, identities and matched values."""
+        from .privacy import ScanError, check
+
+        try:
+            if staged and base is not None:
+                raise ScanError("Choose staged or base.")
+            return check(root, staged=staged, base=base)
+        except (OSError, ValueError, ScanError):
+            raise ValueError(
+                "Privacy inspection incomplete. Check repository and revision."
+            ) from None
+
+    @app.tool()
     def inspect_rom(rom: str) -> dict:
         """Inspect ROM header, declared size, CGB flag and checksums."""
         return inspect(scoped(rom))

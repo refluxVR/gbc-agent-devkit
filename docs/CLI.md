@@ -27,3 +27,6 @@ For concurrent agents, prefer isolated Git worktrees and review commits before m
 - `gbc-agent qa ROM PLAN.json [--save RAW.sav] [--output DIR]` runs PyBoy routes. MCP equivalent `run_qa(rom, plan, save=None)`.
 - `gbc-agent cart-check ROM [--readback DUMP] [--reserve-kib N] [--fill 0xff]` checks a release offline. MCP equivalent `cart_check(rom, readback=None, reserve_kib=0, fill=255)`.
 - Both commands work after setup with `bash scripts/gbc.sh` in place of `gbc-agent` on a 0.5.0 checkout. See [plan format and limitations](RELEASE-v0.5.0.md).
+
+## 0.6.0
+- `gbc-agent privacy-check [--project DIR] [--staged | --base REV] [--install-hooks]` checks Git data locally. MCP `privacy_check(staged=False, base=None)` only reads. See the [privacy guide](PRIVACY.md) for scope, findings and limitations.

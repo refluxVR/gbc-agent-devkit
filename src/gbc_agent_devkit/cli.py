@@ -200,7 +200,34 @@ def main(argv=None):
     x.add_argument("plan")
     x.add_argument("--output", default="artifacts")
     x.add_argument("--save", help="Existing raw battery SRAM fixture")
+    x = sub.add_parser(
+        "privacy-check", help="Scan Git identities, index and outgoing history offline"
+    )
+    x.add_argument("--project", default=".")
+    mode = x.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--staged", action="store_true", help="Only effective identity and index"
+    )
+    mode.add_argument("--base", help="Limit committed history to BASE..HEAD")
+    x.add_argument(
+        "--install-hooks", action="store_true", help="Install local Git guards"
+    )
     a = ap.parse_args(argv)
+    if a.cmd == "privacy-check":
+        from .privacy import ScanError, check
+
+        try:
+            result = check(
+                a.project, staged=a.staged, base=a.base, hooks=a.install_hooks
+            )
+        except ScanError as exc:
+            ap.error(str(exc))
+        except (ValueError, OSError):
+            ap.error(
+                "Privacy inspection incomplete. Review local Git data and permissions."
+            )
+        print(json.dumps(result, indent=2))
+        return 0 if result["ok"] else 1
     if a.cmd in ("cart-check", "qa"):
         from .cartridge import cart_check
         from .qa import run_suite

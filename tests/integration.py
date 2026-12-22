@@ -48,6 +48,25 @@ async def run(root):
             return result.structuredContent or json.loads(result.content[0].text)
 
         assert (await call("get_project_context"))["relay"]["status"] == "incomplete"
+        cmd("git", "init", "-q", "Demo")
+        cmd("git", "-C", "Demo", "config", "user.name", "Sample")
+        cmd(
+            "git",
+            "-C",
+            "Demo",
+            "config",
+            "user.email",
+            "sample@users.noreply.github.com",
+        )
+        cmd("git", "-C", "Demo", "add", "HANDOFF.md")
+        audit = await call("privacy_check", staged=True)
+        assert (
+            not audit["ok"]
+            and audit["findings"][0]["rule"] == "private-file-or-artifact"
+        )
+        assert "HANDOFF.md" not in json.dumps(audit)
+        assert not (game / ".git/hooks/gbc-privacy.py").exists()
+        print("PASS: read-only MCP privacy scan")
         await call(
             "prepare_handoff",
             agent="MCP",

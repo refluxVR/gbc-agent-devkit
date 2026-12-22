@@ -1,4 +1,4 @@
-# GBC Agent DevKit v0.5.0
+# GBC Agent DevKit v0.6.0
 
 Develop Game Boy Color games with a shared project folder, a Python CLI and an optional local MCP server. Keep source, design decisions and test evidence together when switching coding agents. MIT licensed. Independent of Nintendo, ModRetro and AI providers. No device connection or flashing.
 
@@ -51,6 +51,10 @@ gbc-agent resume
 
 Git is optional for history. Initialize a repository inside the game folder to track it independently. Review git status before using checkpoint, which stages and commits all changes. Check file names in handoff notes and remove sensitive information before sharing. Use separate worktrees for simultaneous edits. [CLI](docs/CLI.md) · [Handoff](docs/AGENT-HANDOFF.md)
 
+## Before publishing
+
+Run `gbc-agent privacy-check --staged` in the game repository. Review `gbc-agent privacy-check --base origin/main` before updating an existing main branch. Use `gbc-agent privacy-check` for the complete local HEAD history. [Private configuration and optional Git hooks](docs/PRIVACY.md) stay local to each clone.
+
 ## MCP over stdio
 
 Configure the absolute path to gbc-agent-mcp in your virtual environment, and pass GBDK_HOME to the server process.
@@ -59,7 +63,7 @@ Configure the absolute path to gbc-agent-mcp in your virtual environment, and pa
 {"mcpServers":{"gbc":{"command":"/absolute/kit/.venv/bin/gbc-agent-mcp","args":["--root","/absolute/game"],"env":{"GBDK_HOME":"/absolute/gbdk"}}}}
 ```
 
-Tools include get_project_context, prepare_handoff, build_project, inspect_rom, smoke_test, export_assets, run_qa and cart_check. Use only trusted projects. Make executes local project commands with your permissions. The project root check does not sandbox builds.
+Tools include get_project_context, prepare_handoff, build_project, inspect_rom, smoke_test, export_assets, run_qa, cart_check and privacy_check. Use only trusted projects. Make executes local project commands with your permissions. The project root check does not sandbox builds.
 
 ## Verification
 
@@ -70,4 +74,4 @@ python -m unittest discover -s tests -v
 python tests/integration.py
 ```
 
-[Validation report](docs/RELEASE-v0.5.0.md#validation) · [Release notes](docs/RELEASE-v0.5.0.md) · [Changelog](CHANGELOG.md)
+[v0.5.0 validation](docs/RELEASE-v0.5.0.md#validation) · [v0.6.0 privacy guide](docs/PRIVACY.md) · [Changelog](CHANGELOG.md)
