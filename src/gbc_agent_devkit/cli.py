@@ -101,6 +101,9 @@ def main(argv=None):
     x.add_argument("--compare", metavar="BASELINE")
     x.add_argument("--packing", metavar="JSON")
     x.add_argument("--baseline-packing", metavar="JSON")
+    x.add_argument(
+        "--max-rom-kib", type=int, help="Fail if the candidate ROM exceeds this size"
+    )
     x.add_argument("--reserve-kib", type=int, default=0)
     x.add_argument("--fill", type=lambda n: int(n, 0), default=255)
     x.add_argument(
@@ -113,10 +116,19 @@ def main(argv=None):
     x.add_argument("--frames", type=int, default=600)
     x.add_argument("--output", default="artifacts")
     x.add_argument("--inputs", default="")
+    x = sub.add_parser(
+        "scene-budget", help="Check simultaneous physical tile and palette allocations"
+    )
+    x.add_argument("plan")
     x = sub.add_parser("assets")
     x.add_argument("png")
     mode = x.add_mutually_exclusive_group(required=True)
     mode.add_argument("--out")
+    mode.add_argument(
+        "--png2asset", metavar="OUT", help="Convert with GBDK into a new directory"
+    )
+    x.add_argument("--frame", nargs=2, type=int, metavar=("WIDTH", "HEIGHT"))
+    x.add_argument("--sprite-height", choices=(8, 16), type=int)
     mode.add_argument(
         "--audit", action="store_true", help="Check the sheet without writing files"
     )
@@ -152,8 +164,18 @@ def main(argv=None):
     x.add_argument("--release", help="Independent release ROM or ZIP")
     x.add_argument("--member", help="Exact ROM path inside the ZIP")
     x.add_argument("--expected-sha256", help="Digest of the previously approved ROM")
+    x.add_argument(
+        "--max-rom-kib", type=int, help="Fail if the candidate ROM exceeds this size"
+    )
     x.add_argument("--reserve-kib", type=int, default=0)
     x.add_argument("--fill", type=lambda n: int(n, 0), default=255)
+    x = sub.add_parser(
+        "verify-timing",
+        help="Optional SameBoy LCD write probe and PyBoy checkpoint comparison",
+    )
+    x.add_argument("rom")
+    x.add_argument("plan")
+    x.add_argument("--strict-rgb", action="store_true")
     x = sub.add_parser("qa", help="Replay a JSON suite of PyBoy routes")
     x.add_argument("rom")
     x.add_argument("plan")
@@ -174,6 +196,15 @@ def main(argv=None):
         default=[],
         metavar="NAME",
         help="Require a named route to pass",
+    )
+    x.add_argument(
+        "--route",
+        action="append",
+        default=[],
+        help="Only replay this named route (repeatable)",
+    )
+    x.add_argument(
+        "--baseline-save", help="Separate SRAM fixture for --compare with --save"
     )
     x.add_argument("--save", help="Existing raw battery SRAM fixture")
     x = sub.add_parser(
@@ -267,6 +298,7 @@ def dispatch(a):
             compare=a.compare,
             reserve_kib=a.reserve_kib,
             fill=a.fill,
+            max_rom_kib=a.max_rom_kib,
             packing=a.packing,
             baseline_packing=a.baseline_packing,
         )
@@ -286,10 +318,15 @@ def dispatch(a):
             a.readback,
             a.reserve_kib,
             a.fill,
+            max_rom_kib=a.max_rom_kib,
             release=a.release,
             member=a.member,
             expected_sha256=a.expected_sha256,
         )
+    if a.cmd == "verify-timing":
+        from .timing import verify_timing
+
+        return verify_timing(a.rom, a.plan, a.strict_rgb)
     if a.cmd == "qa":
         from .qa import run_suite
 
@@ -300,6 +337,8 @@ def dispatch(a):
             a.save,
             require_assertions=a.require_assertions,
             required=a.require_route,
+            selected=a.route,
+            baseline_save=a.baseline_save,
             compare=a.compare,
         )
     if a.cmd == "verify":
@@ -310,7 +349,26 @@ def dispatch(a):
         from .bootstrap import bootstrap
 
         return bootstrap(a.project, a.platform, a.revision, a.dry_run, a.update)
+    if a.cmd == "scene-budget":
+        from .sheets import scene
+
+        return scene(a.plan)
     if a.cmd == "assets":
+        if a.png2asset is not None:
+            from .sheets import convert
+
+            return convert(
+                a.png,
+                a.png2asset,
+                a.kind,
+                a.name,
+                a.budget,
+                not a.no_flips,
+                a.frame,
+                a.sprite_height,
+            )
+        if a.frame or a.sprite_height:
+            raise ValueError("Sprite frame options require --png2asset")
         from .assets import audit, export
 
         if a.audit:

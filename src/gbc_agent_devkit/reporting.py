@@ -72,11 +72,21 @@ def brief(cmd, r):
         for k in ("status", "code", "schema_version", "report", "first_failure")
         if k in r
     }
+    if "max_rom_kib" in r:
+        out["max_rom_kib"] = r["max_rom_kib"]
+        if cmd == "cart-check":
+            out["bytes"] = r["bytes"]
     if r.get("warnings"):
         out["warnings"] = r["warnings"]
     if cmd == "qa":
         for k in ("passed", "failed", "captured", "frames"):
             out[k] = r[k]
+        if "cadence" in r:
+            out["cadence"] = r["cadence"]
+        if r.get("separate_saves"):
+            out["separate_saves"] = True
+        if "selected_routes" in r:
+            out["selected_routes"] = r["selected_routes"]
         if r["required_routes"]:
             out["required_routes"] = r["required_routes"]
         if "comparison" in r:
@@ -142,6 +152,12 @@ def brief(cmd, r):
 def render(cmd, result, compact):
     if not compact:
         return json.dumps(result, indent=2)
+    if cmd == "assets" and result.get("source") == "png2asset":
+        # Full checksums are saved in the requested output directory.
+        return json.dumps(
+            {k: v for k, v in result.items() if k not in ("outputs", "input_sha256")},
+            separators=(",", ":"),
+        )
     view = brief(cmd, result)
     if view is not result and "report" not in view:
         path = private_folder(".", cmd) / "report.json"

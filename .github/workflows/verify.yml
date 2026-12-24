@@ -22,6 +22,10 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: python tests/integration.py
       - run: python tests/paired.py
+      - run: python tests/boundary.py
+      - run: python tests/runtime.py
+      - run: python tests/sheets.py
+      - run: python tests/second_emulator.py
       - name: Check cloud bootstrap in a disposable game folder
         run: |
           game="$(mktemp -d)"

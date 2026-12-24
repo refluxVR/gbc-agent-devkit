@@ -11,3 +11,5 @@ For equivalent builds add `--compare old/game.gbc` to qa and budget.
 Check each game's controls with state and visible evidence. Report untested
 hardware behavior explicitly. Keep dumps and saves private. Run the launcher's
 `privacy-check --staged` before committing and check outgoing history before pushing.
+Use qa --route NAME for focused iteration. Restore the full suite before release.
+A ROM size check cannot verify runtime bank switching. Assert loaded data too.

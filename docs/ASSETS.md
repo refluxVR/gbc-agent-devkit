@@ -48,3 +48,26 @@ void load_scene(void) {
 ```
 
 In GBDK APIs with an 8-bit tile count, pass zero for 256 tiles. Use a CGB-only target for scenes requiring color attributes or supply your own monochrome fallback. OBJ exports describe 8×8 cells. Use set_sprite_palette, set_sprite_data, set_sprite_tile and set_sprite_prop, then position sprites explicitly. 8×16 pairing and metasprite layout are outside this release.
+
+## Optional GBDK conversion
+
+```sh
+gbc-agent assets actor.png --kind obj --name actor --png2asset actor --frame 16 16 --sprite-height 16 --brief
+gbc-agent assets layer.png --name layer --png2asset layer --budget 200
+gbc-agent scene-budget scene.json --brief
+```
+
+The separate png2asset path targets GBDK 4.6.0. It accepts aligned static sheets up to 2048 pixels per side. Use opaque BG cells of up to four RGB colors. For OBJ use a transparent top-left pixel, binary alpha and up to three opaque RGB colors per hardware cell. Hardware height defaults to 16 and also accepts 8. One frame defaults to the whole sheet. Explicit frames must divide the sheet exactly. Export into a fresh directory. Confirm rendering and palette order in the actual game.
+
+The tool validates the generated header's tile and palette counts and publishes the C file, header and report together. A 16-pixel sprite consumes a pair of 8×8 tiles. The per-export tile budget remains 1–256. Full generated-file hashes stay in report.json even with brief output.
+
+For resources resident at the same time, declare placements relative to the scene file.
+
+```json
+[
+  {"report":"layer/report.json","bank":0,"tile":0,"palette":0},
+  {"report":"actor/report.json","bank":1,"tile":0,"palette":0}
+]
+```
+
+Use physical 16-byte slots from VRAM 0x8000. Each bank has 384 pattern slots, of which the first 256 are accessible to OBJ. The scene check reserves contiguous ranges, checks even pairing, mixed OBJ heights, and keeps BG and OBJ palette spaces separate. Overlap is a conflict even for identical data. List a shared allocation once. Supply one plan per residency period. The tool checks the reported placement, including generated file hashes for png2asset, and cannot infer signed BG indexing, runtime streaming, actual loads or interrupts. Loading the right bank, attributes and palette offsets remains the game's responsibility.

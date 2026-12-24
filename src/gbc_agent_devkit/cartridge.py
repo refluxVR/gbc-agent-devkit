@@ -11,6 +11,18 @@ from .devkit import inspect_bytes
 BANK = 16384
 
 
+def capacity(report, size, limit):
+    if limit is None:
+        return
+    if type(limit) is not int or limit < 1:
+        raise ValueError("Expected positive --max-rom-kib")
+    if size is None:
+        raise ValueError("A ROM is required for --max-rom-kib")
+    report["max_rom_kib"] = limit
+    if size > limit * 1024:
+        report["errors"].append(f"ROM size {size} bytes exceeds {limit} KiB")
+
+
 def reserve(data, reserve_kib, fill):
     count = (len(data) + BANK - 1) // BANK
     if type(fill) is not int or not 0 <= fill <= 255:
@@ -87,6 +99,7 @@ def cart_check(
     release=None,
     member=None,
     expected_sha256=None,
+    max_rom_kib=None,
 ):
     if not Path(rom).is_file():
         raise ValueError("Select a regular ROM file")
@@ -98,6 +111,7 @@ def cart_check(
         raise ValueError("Expected a 64 character SHA-256")
     data = Path(rom).read_bytes()
     report = inspect_bytes(data)
+    capacity(report, len(data), max_rom_kib)
     report.update(
         banks=(len(data) + BANK - 1) // BANK,
         readback=None,

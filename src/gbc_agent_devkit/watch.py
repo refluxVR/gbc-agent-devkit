@@ -4,6 +4,8 @@ import hashlib
 import re
 import wave
 
+from . import cadence
+
 
 def box(rect):
     if (
@@ -27,6 +29,7 @@ def validate_watch(spec, frames):
         "audio",
         "sequence_sha256",
         "scroll_x",
+        "cadence",
     }
     if not isinstance(spec, dict) or not spec or spec.keys() - allowed:
         raise ValueError(f"Expected watch fields from {sorted(allowed)}")
@@ -35,6 +38,8 @@ def validate_watch(spec, frames):
         or not re.fullmatch("[0-9a-f]{64}", spec["sequence_sha256"])
     ):
         raise ValueError("Invalid lowercase sequence SHA-256")
+    if "cadence" in spec:
+        cadence.validate(spec["cadence"], frames)
     if "scroll_x" in spec:
         scroll = spec["scroll_x"]
         if (
@@ -64,7 +69,12 @@ def validate_watch(spec, frames):
 
 
 class Watch:
-    def __init__(self, spec, p, start, path):
+    def __init__(self, spec, p, start, path, symbols=None):
+        self.cadence = (
+            cadence.Cadence(spec["cadence"], p.memory, symbols or {})
+            if "cadence" in spec
+            else None
+        )
         self.spec = spec
         self.start = start
         self.rect = box(spec.get("region", [0, 0, 160, 144]))
@@ -96,6 +106,8 @@ class Watch:
             self.wav.close()
 
     def sample(self, p, frame):
+        if self.cadence:
+            self.cadence.sample(frame)
         if self.scroll:
             x = p.screen.tilemap_position_list[self.scroll["line"]][0]
             delta = (x - self.x + 128) % 256 - 128
@@ -156,6 +168,9 @@ class Watch:
             "longest_unchanged": self.longest,
             "errors": [f"Frames {self.start + 1}-{end}: {e}" for e in errors],
         }
+        if self.cadence:
+            result["cadence"], issues = self.cadence.result()
+            result["errors"].extend(issues)
         if self.scroll:
             result["scroll_x"] = dict(**self.scroll, first_mismatch=self.mismatch)
         if self.wav:

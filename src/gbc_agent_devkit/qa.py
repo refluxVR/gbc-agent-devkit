@@ -164,7 +164,11 @@ def _replay(p, route, output, index, symbols, results):
                 "audio"
             ) in ("quiet", "active")
             context = Watch(
-                spec, p, frame, output / f"route-{index:03}-from-{frame + 1:06}.wav"
+                spec,
+                p,
+                frame,
+                output / f"route-{index:03}-from-{frame + 1:06}.wav",
+                symbols,
             )
         with context as watcher:
             for n in range(step["frames"]):
@@ -216,10 +220,7 @@ def _input(rom, routes, ram):
     if meta["errors"]:
         raise ValueError(", ".join(meta["errors"]))
     need_symbols = any(
-        not mem.ADDRESS.fullmatch(key)
-        for r in routes
-        for step in r["steps"]
-        for key in step.get("check", {}).get("memory", {})
+        not mem.ADDRESS.fullmatch(key) for key, _ in mem.references(routes)
     )
     sym = companion(rom, data, "sym") if need_symbols else None
     symbols = mem.resolve(routes, sym) if need_symbols else {}
@@ -282,6 +283,8 @@ def run_suite(
     save=None,
     *,
     require_assertions=False,
+    selected=(),
+    baseline_save=None,
     required=(),
     compare=None,
 ):
@@ -289,16 +292,28 @@ def run_suite(
     raw = Path(plan).read_bytes()
     routes = json.loads(raw, object_pairs_hook=_unique_fields)
     validate(routes)
+    if selected:
+        if set(selected) - {r["name"] for r in routes}:
+            raise ValueError("Unknown --route")
+        routes = [r for r in routes if r["name"] in selected]
     audio = any(
         "audio" in step.get("watch", {}) for route in routes for step in route["steps"]
     )
     if audio and tuple(int(n) for n in version("pyboy").split(".")[:2]) < (2, 9):
         raise ValueError("Audio windows require PyBoy >= 2.9")
     ram = Path(save).read_bytes() if save is not None else None
-    inputs = [
-        _input(path, routes, ram)
-        for path in ([compare, rom] if compare is not None else [rom])
-    ]
+    if baseline_save is not None and (compare is None or save is None):
+        raise ValueError("--baseline-save requires --compare and --save")
+    seeds = [ram]
+    inputs = [_input(rom, routes, ram)]
+    if compare is not None:
+        previous = (
+            Path(baseline_save).read_bytes() if baseline_save is not None else ram
+        )
+        seeds.insert(0, previous)
+        inputs.insert(0, _input(compare, routes, previous))
+        if previous is not None:
+            inputs[0][2]["save_sha256"] = digest(previous)
     root = Path(output)
     if root.is_symlink():
         raise ValueError("Refusing symlink evidence directory")
@@ -315,7 +330,10 @@ def run_suite(
             carts.append(cart)
         for index, route in enumerate(routes, 1):
             with ExitStack() as stack:
-                machines = [_machine(stack, cart, ram, audio) for cart in carts]
+                machines = [
+                    _machine(stack, cart, seed, audio)
+                    for cart, seed in zip(carts, seeds, strict=True)
+                ]
                 if compare is None:
                     result = _play(machines[0], route, folder, index, inputs[0][1])
                 else:
@@ -334,6 +352,23 @@ def run_suite(
         "errors": [r["name"] for r in results if r["errors"]],
     }
     summary = {}
+    if any("cadence" in w for r in results for w in r["watches"]):
+        from .cadence import summary as cadence_summary
+
+        current = cadence_summary(results)
+        stats = {"candidate": current}
+        if compare is not None:
+            base = cadence_summary([r["baseline"] for r in results])
+            stats.update(
+                baseline=base, delta={k: v - base[k] for k, v in current.items()}
+            )
+        report["cadence"] = summary["cadence"] = stats
+    if baseline_save is not None:
+        summary["separate_saves"] = report["separate_saves"] = True
+    if selected:
+        report["selected_routes"] = summary["selected_routes"] = [
+            r["name"] for r in routes
+        ]
     if compare is not None:
         summary["baseline"] = inputs[0][2]
         summary["comparison"] = [

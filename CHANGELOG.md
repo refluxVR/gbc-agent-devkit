@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.2
+
+- Added optional ROM size limits and a positive and negative MBC5 latch test spanning banks 255 and 256.
+- Extended QA to HRAM and active WRAM pages, selected routes, separate save fixtures and explicit game update counters.
+- Added targeted png2asset conversion, static scene budgets and an optional independent SameBoy LCD write probe.
+- Added executable regression cases for missed updates, channel restoration, incompatible SRAM layouts and VRAM allocation conflicts.
+
 ## 0.7.1
 
 - Added paired replay with per-ROM symbols, isolated saves, first differences and screenshots around them.

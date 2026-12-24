@@ -249,10 +249,14 @@ def budget(
     fill=255,
     packing=None,
     baseline_packing=None,
+    max_rom_kib=None,
 ):
     if baseline_packing and not compare:
         raise ValueError("Baseline packing requires --compare")
     current = _budget(source, limits, reserve_kib, fill, packing)
+    from .cartridge import capacity
+
+    capacity(current, current["capacity_bytes"], max_rom_kib)
     if compare is None:
         return current
     old = _budget(compare, {}, reserve_kib, fill, baseline_packing)

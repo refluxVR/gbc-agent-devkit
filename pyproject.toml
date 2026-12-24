@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gbc-agent-devkit"
-version = "0.7.1"
+version = "0.7.2"
 description = "Game Boy Color ROM verification, resource budgets and emulator regression tests"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -1,4 +1,4 @@
-# GBC Agent DevKit 0.7.1
+# GBC Agent DevKit 0.7.2
 
 Build and verify Game Boy Color ROMs with a command line for developers, automation and coding agents. Replay inputs, check game state, inspect linker budgets and compare cartridge dumps offline. MIT licensed. Independent of Nintendo, ModRetro and AI providers.
 
@@ -55,6 +55,15 @@ gbc-agent cart-check game.gbc --release player.zip --member game.gbc --brief
 
 These measure different things. The budget compares linked bytes and image sizes. QA checks every RGB and OAM frame and the specified memory checkpoints. The release check reads the named ZIP member and requires byte equality. Use [brief output](docs/CLI.md#brief-output) for routine checks and keep full reports local.
 
+## Target larger games
+
+- Set `--max-rom-kib 4096` on budget and cart-check when your cartridge requires it. See [MBC5 boundaries](docs/CLI.md#capacity-policy-and-mbc5-addressing).
+- Select `qa --route NAME` for a short run. Check HRAM, mapped WRAM, separate save layouts and [update cadence](docs/QA.md#game-update-cadence).
+- Use [GBDK png2asset and scene budgets](docs/ASSETS.md#optional-gbdk-conversion) for larger sheets and metasprites.
+- Optionally run [an independent SameBoy timing probe](docs/TIMING.md). The default installation stays independent of SameBoy and audio drivers.
+
 ## Verify the toolkit
 
 After installing the emulator extra, run `python -m unittest discover -s tests -v`, `python tests/integration.py` and `python tests/paired.py`. The integration suite compiles disposable ROMs and checks deliberately broken versions. No device access or flashing. See the [changelog](CHANGELOG.md).
+
+Run `python tests/boundary.py`, `python tests/runtime.py`, `python tests/sheets.py` and `python tests/second_emulator.py` for the extended suite. Missing optional backends are reported explicitly.

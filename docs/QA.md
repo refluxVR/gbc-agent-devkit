@@ -45,7 +45,7 @@ Run `gbc-agent build` in a project emitting .sym and .map files. See [build requ
 {"memory":{"_player_x":{"type":"u8","gt":80,"lte":120},"_score":{"type":"u16_le","gte":100}}}
 ```
 
-Place memory in a step's check. Use exported names exactly as spelled in the generated .sym file. Only bank 0 fixed WRAM at C000–CFFF is supported for symbols. Missing, duplicate, banked and stale symbols stop the run. A u16_le read cannot cross the fixed WRAM boundary. Local or optimized-out variables may have no label. Numeric addresses still read the currently mapped CPU space, including hardware registers. Integer shorthand means u8 equality. Use eq, gt, gte, lt and lte for unsigned ranges.
+Place memory in a step's check. Use exported names exactly as spelled in the generated .sym file. Bank 0 symbols may refer to fixed WRAM C000–CFFF or HRAM FF80–FFFE. For switchable WRAM D000–DFFF the linker must supply bank 1–7 or the check must declare it, for example `{"_page":{"bank":3,"eq":39}}`. A zero bank in a switchable .sym entry is ambiguous. A declared bank must agree with a nonzero linked bank. At read time SVBK bits 0–2 must select that bank, with zero mapping to bank 1. The checker never switches banks. Missing, ambiguous or stale symbols, conflicting pages and u16_le reads crossing RAM boundaries stop the run. Local or optimized-out variables may have no label. Numeric addresses still read the currently mapped CPU space, including hardware registers. Integer shorthand means u8 equality. Use eq, gt, gte, lt and lte for unsigned ranges.
 
 ## Observe a scrolling layer
 
@@ -112,3 +112,39 @@ Obtain the approved digest independently. The digest applies to the candidate RO
 ## Validation
 
 Run `python -m unittest discover -s tests -v` and `python tests/integration.py`. The suite covers synthetic high-bank differences, short and oversized dumps, button holds, sprite selection, real GBDK builds, PyBoy checkpoints, deliberate assertion failures, an isolated MBC5 battery fixture. Physical cartridge behavior, other emulators and game-specific routes require independent testing.
+
+## Short runs and distinct SRAM fixtures
+
+```sh
+gbc-agent qa game.gbc routes.json --route menu --route resume --require-assertions --brief
+gbc-agent qa new/game.gbc routes.json --compare old/game.gbc --save new.sav --baseline-save old.sav --require-assertions --brief
+```
+
+Repeat --route to run a subset in plan order. An unknown selection is an error. A required route outside the selection stays NOT_RUN and fails the suite. The saved plan digest covers the original plan. Selected route names are also recorded. Run the full suite before release.
+
+By default both sides use the same optional seed. For a changed save layout, provide two independently prepared raw fixtures for equivalent progress. Each is size-checked and hashed separately. Each route boots from a fresh copy. Assert actual state after loading. A successful comparison of separate fixtures does not prove automatic migration of old data. Test the exact old fixture on the new build too when backward compatibility is required.
+
+## Game update cadence
+
+```json
+[
+  {"name":"active play","steps":[
+    {"frames":150},
+    {"frames":120,"watch":{"cadence":{
+      "symbol":"_logic_tick","type":"u16_le","vblank":"_blanks",
+      "pause":"_paused","ly":"_scanline",
+      "expected_interval":1,"max_missed_updates":0
+    }}}
+  ]}
+]
+```
+
+The game supplies the named variables. See [the executable fixture](../tests/runtime.py). Only symbol is required. Increment it once per completed update. Use u8 by default or u16_le for both counters. The optional VBlank variable should advance once per observed active tick. Use fixed RAM and stable values at sample time. Natural counter wrap is supported. A reset or jump by more than one fails. Read multi-byte counters from a coherent snapshot.
+
+Each window starts with a pre-step sample. A nonzero pause byte suppresses checking for that frame and clears the current gap. With expected_interval 2, every two consecutive unchanged active samples count as a missed update. Faster updates are allowed. A window without a complete active interval fails for lack of coverage. An optional byte holding LY sampled by the game before waiting yields max_sampled_ly. LY wraps and can miss entire frames. These values describe sampled game state, with no CPU utilization or physical latency estimate.
+
+Each side is judged against the window thresholds. Paired reports additionally summarize candidate minus baseline counts, with per-window first misses in the full report. Use the same deterministic plan and pause policy on both builds. A counter delta within the declared tolerance is informational. For a driver state regression, assert an exported mute mask before, during and after a temporary channel reservation. A state check alone cannot certify audible output.
+
+## Independent LCD timing probe
+
+See [SameBoy setup and scope](TIMING.md) for the experimental second emulator. It runs separately from the ordinary QA assertions.

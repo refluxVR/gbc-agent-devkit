@@ -58,3 +58,19 @@ QA always writes evidence. Brief build, inspect, budget, test and cart-check res
 In a development environment with the emulator extra, GBDK 4.6.0 and optional `tiktoken 0.14.0`, run `python tests/measure_tokens.py`. The first run may download the public o200k_base vocabulary. Token counting is local. The CLI has no tokenizer dependency.
 
 The benchmark counts one invocation per scenario, including failures. It compares default stdout with minified JSON and the same result rendered in brief mode. Each includes the trailing newline. Generated evidence paths cause small run-to-run variations. The aggregate is the reduction in total stdout tokens for that mix of commands. It excludes stderr, prompts, model responses, follow-up file reads and billing.
+
+## Capacity policy and MBC5 addressing
+
+```sh
+gbc-agent budget new/game.gbc --compare old/game.gbc --max-rom-kib 4096 --brief
+gbc-agent cart-check new/game.gbc --max-rom-kib 4096 --brief
+```
+
+The optional positive KiB limit applies to the whole candidate file, including padding. Equality passes. A larger file fails with exit 1. A bare map lacks capacity evidence and gives exit 2 when a limit is requested. An older baseline may exceed the new target. Without a limit, ROM-bound MBC5 budgets above 4 MiB still warn. Pick a limit for the actual cartridge and toolchain.
+
+MBC5 ROM banks are 16 KiB. Banks 0–255 fit in eight bits. Bank 256 requires the ninth bit. Going back to low banks must also clear it. A checksum, valid dump or 8 MiB link alone provides no evidence that runtime selection works. GBDK 4.6.0 documents these constraints in gb/gb.h for SWITCH_ROM_MBC5_8M.
+
+- Keep the switching and restoration code in fixed ROM.
+- Avoid mixing this macro with SWITCH_ROM or SWITCH_ROM_MBC5. CURRENT_BANK does not track full 9-bit selection. Banked SDCC calls are unsupported with this macro. The documented bankpack limit is 4 MiB.
+- From a DevKit checkout run `python tests/boundary.py`. The test builds two 8 MiB fixtures, writes distinct tags into unused space in disposable copies, recomputes global checksums, and reads the switchable window at CPU address 0x7100. Both pass file checks. QA must detect the 8-bit version aliasing 256 to 0, 257 to 1 and 511 to 255. The 9-bit version must return the correct values through repeated high and low transitions.
+- For your own game, use a known resource or record a marker in WRAM after reading the resource. Assert that value in QA before and after restoring a low bank. Verify on the target device independently.
