@@ -56,7 +56,5 @@ if [[ "${1:-}" == setup ]]; then setup; exit 0; fi
 [[ -f "$cache/kit.ok" ]] || { echo 'Run bash scripts/gbc.sh setup first' >&2; exit 1; }
 case "${1:-}" in
     make) shift; exec make "$@" ;;
-    mcp) exec "$cache/venv/bin/gbc-agent-mcp" --root "$PWD" ;;
-    inspect|test) exec "$cache/venv/bin/python" -I -m gbc_agent_devkit.devkit "$@" ;;
     *) exec "$cache/venv/bin/gbc-agent" "$@" ;;
 esac

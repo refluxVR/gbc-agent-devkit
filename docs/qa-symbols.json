@@ -1,0 +1,12 @@
+[
+  {
+    "name": "move and return using the linked player variable",
+    "steps": [
+      {"frames": 150, "check": {"memory": {"_player_x": 80}}},
+      {"frames": 30, "keys": ["right"]},
+      {"frames": 6, "check": {"memory": {"_player_x": {"type": "u8", "gt": 109, "lte": 110}, "0xfe01": 110}}},
+      {"frames": 30, "keys": ["left"]},
+      {"frames": 6, "check": {"memory": {"_player_x": 80}}}
+    ]
+  }
+]

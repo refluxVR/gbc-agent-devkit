@@ -11,23 +11,17 @@ from importlib import metadata, resources
 from pathlib import Path
 
 
-def detect(root):
-    for env, folder, platform in [
-        ("ANTIGRAVITY_AGENT", ".agents/environment.json", "antigravity"),
-        ("CLAUDECODE", ".claude", "claude"),
-        ("CURSOR_AGENT", ".cursor", "cursor"),
-        ("CODEX_THREAD_ID", ".codex", "codex"),
-        ("GROK_AGENT", ".grok", "grok"),
-    ]:
-        if env in os.environ or (root / folder).exists():
-            return platform
-    return "generic"
-
-
 def pinned_revision(value):
     if not value:
         source = Path(__file__).resolve().parents[2]
         if (source / ".git").exists() and (source / "src/gbc_agent_devkit").is_dir():
+            if subprocess.check_output(
+                ["git", "status", "--porcelain", "--", "src", "pyproject.toml"],
+                cwd=source,
+            ):
+                raise ValueError(
+                    "Uncommitted toolkit changes cannot be pinned. Install locally or specify a published --revision."
+                )
             value = subprocess.check_output(
                 ["git", "rev-parse", "HEAD"], cwd=source, text=True
             ).strip()
@@ -44,49 +38,41 @@ def pinned_revision(value):
     return value
 
 
-def bootstrap(project, platform="auto", revision=None, dry_run=False):
+def bootstrap(project, platform="generic", revision=None, dry_run=False, update=False):
     from .cli import init_project
 
     root = Path(project).resolve(strict=True)
     if not root.is_dir() or (root / "src/gbc_agent_devkit").exists():
         raise ValueError("Choose a game directory outside the toolkit")
     revision = pinned_revision(revision)
-    if platform == "auto":
-        platform = detect(root)
     cloud = resources.files("gbc_agent_devkit").joinpath("cloud")
-    with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()):
-        tmp = init_project("Game", d)
-        files = {
-            p.relative_to(tmp).as_posix(): p.read_text(encoding="utf8")
-            for p in tmp.rglob("*")
-            if p.is_file()
-        }
-    files.pop("README.md")
-    files["scripts/gbc.sh"] = (
-        cloud.joinpath("gbc.sh")
-        .read_text(encoding="utf8")
-        .replace("__REVISION__", revision)
-    )
-    skill = cloud.joinpath("SKILL.md").read_text(encoding="utf8")
-    files["SKILL.md"] = skill
-    files[".agents/skills/gbc-development/SKILL.md"] = skill
-    if platform in ("all", "antigravity"):
-        files[".agents/environment.json"] = (
-            json.dumps({"install": "bash scripts/gbc.sh setup"}, indent=2) + "\n"
-        )
-    if platform in ("all", "claude"):
-        files[".claude/skills/gbc-development/SKILL.md"] = skill
-    if platform in ("all", "grok"):
-        files[".grok/skills/gbc-development/SKILL.md"] = skill
-    if platform in ("all", "cursor"):
+    wrapper = cloud.joinpath("gbc.sh").read_text(encoding="utf8")
+    launcher = "scripts/gbc.sh"
+    files = {launcher: wrapper.replace("__REVISION__", revision)}
+    if platform in ("antigravity", "codex", "claude", "grok"):
+        folder = {"claude": ".claude", "grok": ".grok"}.get(platform, ".agents")
+        files[f"{folder}/skills/gbc-development/SKILL.md"] = cloud.joinpath(
+            "SKILL.md"
+        ).read_text(encoding="utf8")
+        if platform == "antigravity":
+            files[".agents/environment.json"] = (
+                json.dumps({"install": "bash scripts/gbc.sh setup"}, indent=2) + "\n"
+            )
+    elif platform == "cursor":
         files[".cursor/rules/gbc.mdc"] = (
-            "---\ndescription: GBC development\nalwaysApply: true\n---\nRead AGENTS.md and .agents/skills/gbc-development/SKILL.md before editing.\n"
+            "---\ndescription: GBC development\nalwaysApply: true\n---\n"
+            "Read AGENTS.md. Use bash scripts/gbc.sh for DevKit commands.\n"
         )
-    files["AGENTS.md"] += (
-        "\nUse bash scripts/gbc.sh for DevKit commands. Read .agents/skills/gbc-development/SKILL.md.\n"
+    elif platform != "generic":
+        raise ValueError("Select one supported platform")
+    files["AGENTS.md"] = (
+        "# Game Boy Color development\n\n"
+        "Use bash scripts/gbc.sh setup in a trusted checkout. Run the launcher with "
+        "build, inspect, budget and qa as applicable. Protect local saves, test evidence "
+        "and private notes. Check staged files and outgoing history with privacy-check.\n"
     )
     # Treat existing build inputs as one unit. Never graft sample code onto a game.
-    if any(
+    if not any(
         p.name.lower()
         not in {
             ".git",
@@ -102,8 +88,11 @@ def bootstrap(project, platform="auto", revision=None, dry_run=False):
         }
         for p in root.iterdir()
     ):
-        files.pop("Makefile")
-        files.pop("src/main.c")
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()):
+            tmp = init_project("Game", d)
+            for path in ("Makefile", "src/main.c", ".gitignore"):
+                files[path] = (tmp / path).read_text(encoding="utf8")
+    replacement = None
     pending = []
     preserved = []
     for name, body in files.items():
@@ -115,10 +104,21 @@ def bootstrap(project, platform="auto", revision=None, dry_run=False):
         if target.is_symlink() or (target.exists() and not target.is_file()):
             raise ValueError("Expected regular file at " + name)
         if target.exists():
-            if target.read_bytes() != body.encode():
+            current = target.read_bytes()
+            if current != body.encode():
+                if name == launcher and update:
+                    match = re.search(rb"(?m)^revision=([a-f0-9]{40})$", current)
+                    if (
+                        match
+                        and current
+                        == wrapper.replace("__REVISION__", match[1].decode()).encode()
+                    ):
+                        replacement = current
+                        continue
                 if (
                     name in ("scripts/gbc.sh", ".agents/environment.json")
                     or "/skills/" in name
+                    or name.endswith(".mdc")
                 ):
                     raise ValueError(
                         "Configuration conflict at "
@@ -129,6 +129,15 @@ def bootstrap(project, platform="auto", revision=None, dry_run=False):
         else:
             pending.append(name)
     if not dry_run:
+        if replacement is not None:
+            target = root / launcher
+            with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+                new = Path(temp) / "launcher"
+                new.write_bytes(files[launcher].encode())
+                new.chmod(target.stat().st_mode & 0o777)
+                if target.is_symlink() or target.read_bytes() != replacement:
+                    raise ValueError("Launcher changed during update")
+                os.replace(new, target)
         for name in pending:
             target = root / name
             target.parent.mkdir(exist_ok=True, parents=True)
@@ -138,19 +147,18 @@ def bootstrap(project, platform="auto", revision=None, dry_run=False):
         platform=platform,
         revision=revision,
         dry_run=dry_run,
-        planned=pending if dry_run else [],
+        planned=(pending + ([launcher] if replacement else [])) if dry_run else [],
+        updated=[launcher] if replacement and not dry_run else [],
         created=[] if dry_run else pending,
         preserved=preserved,
     )
 
 
 def verify():
-    from mcp.server.fastmcp import FastMCP
     from PIL import Image
 
     from .cli import init_project
     from .devkit import inspect, test
-    from .relay import latest, record
 
     with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
         game = init_project("Probe", tmp)
@@ -180,14 +188,9 @@ def verify():
                 )
         if coords != [72, 102, 72]:
             raise ValueError("Motion mismatch " + str(coords))
-        record(game, "Probe", "Movement", "Return", "Origin")
-        if latest(game)["status"] != "ready":
-            raise ValueError("Relay failed")
         return dict(
             probe="PASS",
             rom_bytes=meta["bytes"],
             frames=222,
             sprite_x=coords,
-            relay="ready",
-            mcp_import=FastMCP.__name__,
         )

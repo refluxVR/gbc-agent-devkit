@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -18,6 +19,43 @@ class CartridgeTests(unittest.TestCase):
         self.dump = Path(tmp.name) / "readback.gbc"
         self.data = bytes(BANK) + bytes([255]) * BANK
         self.rom.write_bytes(self.data)
+
+    def test_release_requires_unique_member(self):
+        archive = self.dump.with_suffix(".zip")
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("game.gbc", self.data)
+            with self.assertWarns(UserWarning):
+                z.writestr("game.gbc", self.data)
+        with self.assertRaises(ValueError):
+            cart_check(self.rom, release=archive, member="game.gbc")
+        with self.assertRaises(ValueError):
+            cart_check(self.rom, release=self.rom)
+        with self.assertRaises(ValueError):
+            cart_check(self.rom, member="game.gbc")
+        with self.assertRaises(ValueError):
+            cart_check(self.rom, release=archive, readback=archive)
+        with self.assertRaises(ValueError):
+            cart_check(self.rom, expected_sha256="aa")
+
+    def test_frame_diff_bounded_at_route_edges(self):
+        from gbc_agent_devkit.compare import FrameDiff
+
+        left, right = Mock(), Mock()
+        left.screen.image = Image.new("RGB", (160, 144))
+        right.screen.image = Image.new("RGB", (160, 144), "red")
+        diff = FrameDiff(self.rom.parent, 1)
+        for n in range(1, 51):
+            diff.sample(
+                left,
+                right,
+                (n, bytes(160), {"x": 1}),
+                (n, bytes(160), {"x": int(n != 50)}),
+            )
+        r = diff.result()
+        self.assertEqual(r["rgb"]["count"], 50)
+        self.assertEqual(r["rgb"]["examples"], list(range(1, 9)))
+        self.assertEqual(r["memory"]["first"]["frame"], 50)
+        self.assertEqual(set(r["evidence"]), {1, 2, 49, 50})
 
     def test_tail_policy_is_opt_in(self):
         self.assertIsNone(cart_check(self.rom)["reserve"])
@@ -98,7 +136,7 @@ class RouteTests(unittest.TestCase):
             None,
             1,
         )
-        self.assertEqual(r["status"], "failed")
+        self.assertEqual(r["status"], "FAIL")
         self.assertEqual(r["over_limit_frames"], 4)
         self.assertEqual(r["oam_peak"], {"count": 11, "frame": 1, "line": 1})
         self.assertEqual(p.button_press.call_count, 2)
@@ -153,3 +191,30 @@ class RouteTests(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 validate([{"name": "x", "steps": [{"frames": 1, "check": {}, **item}]}])
+
+    def test_particle_motion_cannot_hide_stalled_scroll(self):
+        p = Mock()
+        p.screen.image = Image.new("RGB", (160, 144))
+        p.screen.tilemap_position_list = [[254, 0]]
+        spec = {"max_unchanged": 0, "scroll_x": {"line": 0, "delta": 2}}
+        watch = Watch(spec, p, 10, None)
+        for frame in (11, 12):
+            p.screen.tilemap_position_list[0][0] = 0
+            p.screen.image.putpixel((frame, 1), (255, 255, 255))
+            watch.sample(p, frame)
+        result = watch.result(12)
+        self.assertEqual(result["changed_frames"], 2)
+        self.assertEqual(
+            result["scroll_x"]["first_mismatch"], {"frame": 12, "actual": 0}
+        )
+        self.assertEqual(len(result["errors"]), 1)
+        for invalid in ({}, {"line": 144, "delta": 1}, {"line": 0, "delta": True}):
+            with self.assertRaises(ValueError):
+                validate(
+                    [
+                        {
+                            "name": "scroll",
+                            "steps": [{"frames": 1, "watch": {"scroll_x": invalid}}],
+                        }
+                    ]
+                )

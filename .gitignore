@@ -13,3 +13,13 @@ artifacts/
 *.key
 .ruff_cache/
 .pytest_cache/
+*.gb
+*.gbc
+*.map
+*.sym
+*.noi
+*.ihx
+*.cdb
+*.build.json
+*.sav
+*.ram

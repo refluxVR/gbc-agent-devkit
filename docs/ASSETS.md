@@ -3,9 +3,12 @@
 Run from your game directory after installing the kit. The output folder must be new.
 
 ```sh
+gbc-agent assets stage.png --audit --budget 192
 gbc-agent assets stage.png --kind bg --out art --budget 192
-gbc-agent assets hero.png --kind obj --out hero --no-flips
+gbc-agent assets hero.png --kind obj --out hero --name hero --no-flips
 ```
+
+Use --audit instead of --out to check without writing files. This estimates the built-in static export layout. For 8×16 sprites, metasprites or large maps use GBDK png2asset and verify the resulting scene separately.
 
 Use a single static PNG, 8–256 pixels per side in multiples of 8. The exporter converts RGB to RGB555 by dropping the lowest three bits of each channel. It preserves all distinct hardware colors. BG tiles require opaque pixels and at most four colors. OBJ tiles allow three opaque colors plus alpha zero. Fractional alpha fails with a pixel coordinate. The tool does not resize, dither or repaint the input.
 
@@ -24,7 +27,7 @@ Exact indexed patterns share storage across palettes. Mirrored patterns also sha
 
 ## Background example
 
-Include one generated header in a translation unit. Each header uses the same art_ names. For multiple sheets use separate translation units and expose loader functions. For the basic template put the output in art/ alongside src/. The integration test contains a complete scene.
+Use a unique lowercase C prefix for each sheet included together. The default prefix is art. With --name hero, hero/art.h defines hero_tiles, hero_map, hero_pal, hero_attr and HERO_ constants under its own include guard. Reusing a prefix can mask a second header. Set palette and tile offsets when loading multiple sheets. For the basic template put the output in art/ alongside src/. The integration test contains a complete scene.
 
 ```c
 #include <gb/gb.h>

@@ -24,7 +24,7 @@ CREDENTIAL = re.compile(
 RISK_FILE = re.compile(
     r"(?i)(?:^|/)(?:\.env(?:\..*)?|\.netrc|\.npmrc|id_(?:rsa|ed25519)|"
     r"credentials(?:\.json)?|.*\.(?:pem|key|p12|pfx|gbc?|sav|ram|rtc|state|"
-    r"zip|tar|gz|whl|o|rel|map|sym|wav|mp4|pyc))$"
+    r"zip|tar|gz|whl|o|rel|map|sym|noi|ihx|cdb|build\.json|wav|mp4|pyc))$"
     r"|(?:^|/)(?:artifacts|build|dist|\.venv|__pycache__|devkit-internal|private)/"
     r"|^(?:PROJECT_STATE|HANDOFF|ROADMAP|DECISIONS)\.md$"
 )

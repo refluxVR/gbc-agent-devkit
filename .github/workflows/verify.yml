@@ -18,15 +18,17 @@ jobs:
           echo 'c033dac026b99c080f07c2a659eb25976f65ca114cb15d1570bbb23c99c27e35  gbdk.tar.gz' | sha256sum -c -
           tar xzf gbdk.tar.gz
           echo "GBDK_HOME=$PWD/gbdk" >> "$GITHUB_ENV"
-      - run: python -m pip install ".[emulator,mcp]"
+      - run: python -m pip install ".[emulator]"
       - run: python -m unittest discover -s tests -v
       - run: python tests/integration.py
+      - run: python tests/paired.py
       - name: Check cloud bootstrap in a disposable game folder
         run: |
           game="$(mktemp -d)"
           export GBC_SOURCE="$GITHUB_WORKSPACE" GBC_ARCHIVE="$RUNNER_TEMP/gbdk.tar.gz"
-          python scripts/gbc_agent.py bootstrap --project "$game" --platform all --setup
+          gbc-agent bootstrap --project "$game" --revision "$GITHUB_SHA" --setup
           cd "$game"
-          bash scripts/gbc.sh make
+          bash scripts/gbc.sh build
+          bash scripts/gbc.sh budget game.gbc
           bash scripts/gbc.sh inspect game.gbc
           bash scripts/gbc.sh setup

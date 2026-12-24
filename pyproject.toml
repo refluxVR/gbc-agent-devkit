@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gbc-agent-devkit"
-version = "0.6.0"
-description = "Cross-agent development workflow and tooling for Game Boy Color projects"
+version = "0.7.1"
+description = "Game Boy Color ROM verification, resource budgets and emulator regression tests"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -14,12 +14,10 @@ dependencies = ["Pillow>=10"]
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
-emulator = ["pyboy>=2.5,<3"]
-mcp = ["mcp>=1.12,<2"]
+emulator = ["pyboy>=2.9,<3"]
 
 [project.scripts]
 gbc-agent = "gbc_agent_devkit.cli:main"
-gbc-agent-mcp = "gbc_agent_devkit.server:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

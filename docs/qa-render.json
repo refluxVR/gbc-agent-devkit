@@ -1,11 +1,13 @@
 [
   {
-    "name": "road scroll through repeated wraps",
+    "name": "road scroll, boundary with moving particles, then idle",
     "max_line": 10,
     "steps": [
       {"frames": 160},
-      {"frames": 10, "keys": ["right"], "watch": {"region": [0, 104, 160, 8], "first_change_by": 6}},
-      {"frames": 5000, "keys": ["right"], "watch": {"region": [0, 104, 160, 8], "max_unchanged": 0, "sequence_sha256": "b48fe2ad306e605ecf9a3d39b4b01249f177fd91f0cdebda70c3e915f693a874"}},
+      {"frames": 10, "keys": ["right"], "watch": {"region": [96, 104, 64, 8], "first_change_by": 6}},
+      {"frames": 2031, "keys": ["right"], "watch": {"region": [96, 104, 64, 8], "max_unchanged": 0, "scroll_x": {"line": 105, "delta": 2}}},
+      {"frames": 2969, "keys": ["right"], "watch": {"region": [96, 104, 64, 8], "stable": true, "scroll_x": {"line": 105, "delta": 0}}},
+      {"frames": 30, "keys": ["right"], "watch": {"region": [24, 96, 48, 20], "first_change_by": 4, "scroll_x": {"line": 105, "delta": 0}}},
       {"frames": 10},
       {"frames": 60, "watch": {"region": [0, 104, 160, 8], "stable": true}}
     ]

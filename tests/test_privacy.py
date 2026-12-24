@@ -67,6 +67,34 @@ class PrivacyTests(unittest.TestCase):
         self.stage(name, "clean")
         self.assertFalse(check(self.root, staged=True)["ok"])
 
+    def test_brief_preserves_masked_findings(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        from gbc_agent_devkit.cli import main
+
+        self.stage("ExampleIsland.txt", "fixture")
+        views = []
+        for flags in ([], ["--brief"]):
+            with redirect_stdout(StringIO()) as output:
+                self.assertEqual(
+                    main(
+                        [
+                            *flags,
+                            "privacy-check",
+                            "--project",
+                            str(self.root),
+                            "--staged",
+                        ]
+                    ),
+                    1,
+                )
+            self.assertNotIn("ExampleIsland", output.getvalue())
+            views.append(json.loads(output.getvalue()))
+        self.assertTrue(views[0]["findings"])
+        self.assertEqual(*views)
+        self.assertFalse((self.root / "artifacts").exists())
+
     def test_artifacts_and_nontext(self):
         self.stage("save.sav", b"\0\1")
         self.stage("HANDOFF.md", "discussion")

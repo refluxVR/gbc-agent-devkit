@@ -1,15 +1,16 @@
-"""Portable CLI for bootstrapping and handing off GBC projects."""
+"""Command line for GBC builds, budgets and automated checks."""
 
 import argparse
-import importlib.resources as resources
-import json
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
+from importlib import resources
 
 from . import __version__
-from .relay import latest, record
+from .build import budget, build, gbdk
+from .reporting import classify, render
 
 
 def _template_root():
@@ -30,12 +31,12 @@ def init_project(name, destination, template="basic"):
     if template not in ("basic", "empty", "render"):
         raise SystemExit(f"Unknown template: {template}")
     if not name.strip() or name in (".", "..") or "/" in name or chr(92) in name:
-        raise SystemExit("Use a single project name")
+        raise ValueError("Use a single project name")
     dest = pathlib.Path(destination).expanduser().resolve() / name
     if dest.is_symlink():
-        raise SystemExit("Refusing a symlink destination")
+        raise ValueError("Refusing a symlink destination")
     if dest.exists() and any(dest.iterdir()):
-        raise SystemExit(f"Refusing to overwrite non-empty directory: {dest}")
+        raise ValueError("Refusing to overwrite non-empty directory")
     dest.mkdir(parents=True, exist_ok=True)
     base = _template_root()
     _copy_resource_tree(base.joinpath("project"), dest)
@@ -45,128 +46,82 @@ def init_project(name, destination, template="basic"):
         if file.is_file() and file.suffix.lower() in (".md", ".txt"):
             file.write_text(file.read_text().replace("{{PROJECT_NAME}}", name))
     (dest / ".gitignore").write_text(
-        ".env\n.env.*\n!.env.example\n*.pem\n*.key\n.venv/\n__pycache__/\n*.o\n*.gb\n*.gbc\nartifacts/\nbuild/\n.DS_Store\n"
+        ".env\n.env.*\n!.env.example\n*.pem\n*.key\n.venv/\n__pycache__/\n*.o\n*.gb\n*.gbc\n*.sym\n*.map\n*.noi\n*.build.json\n*.sav\n*.ram\n*.ihx\n*.cdb\nPROJECT_STATE.md\nHANDOFF.md\nartifacts/\nbuild/\n.DS_Store\n"
     )
-    print(dest)
     return dest
 
 
-def _run(cmd, cwd=None):
-    return subprocess.run(cmd, cwd=cwd, text=True, capture_output=True)
+def doctor():
+    from importlib import metadata
 
-
-def doctor(project):
-    checks = []
-    for exe in ("git", "make"):
-        path = shutil.which(exe)
-        checks.append({"check": exe, "ok": path is not None, "path": path})
-    gbdk = pathlib.Path(
-        __import__("os").environ.get("GBDK_HOME", "/nonexistent")
-    ).expanduser()
-    lcc = gbdk / "bin" / ("lcc.exe" if sys.platform == "win32" else "lcc")
-    checks.append(
-        {
-            "check": "GBDK compiler",
-            "ok": lcc.is_file(),
-            "path": str(lcc) if lcc.is_file() else None,
-        }
+    tools = {name: bool(shutil.which(name)) for name in ("git", "make")}
+    tools.update(
+        {name: (gbdk() / "bin" / name).is_file() for name in ("lcc", "romusage")}
     )
-    for module, label in (("pyboy", "PyBoy"), ("mcp", "MCP SDK")):
-        try:
-            mod = __import__(module)
-            checks.append(
-                {
-                    "check": label,
-                    "ok": True,
-                    "version": getattr(mod, "__version__", "installed"),
-                }
-            )
-        except Exception as exc:
-            checks.append({"check": label, "ok": False, "detail": str(exc)})
-    required = ["AGENTS.md", "SKILL.md", "PROJECT_STATE.md", "HANDOFF.md"]
-    checks.append(
-        {
-            "check": "project files",
-            "ok": all((project / x).exists() for x in required),
-            "missing": [x for x in required if not (project / x).exists()],
-        }
+    try:
+        import pyboy
+
+        emulator = metadata.version("pyboy") if pyboy.PyBoy else None
+    except (ImportError, metadata.PackageNotFoundError, OSError):
+        emulator = None
+    return dict(
+        tools=tools, pyboy=emulator, errors=[k for k, v in tools.items() if not v]
     )
-    print(json.dumps(checks, indent=2))
-    return 0 if all(x["ok"] for x in checks) else 1
 
 
-def _git(p, *args):
-    return _run(["git", *args], cwd=p)
-
-
-def handoff(project, agent, summary, next_task="", acceptance="", validation="NOT RUN"):
-    record(project, agent, summary, next_task, acceptance, validation)
-    print("Updated HANDOFF.md")
-
-
-def checkpoint(project, message):
-    if not (project / ".git").exists():
-        raise SystemExit("No Git repository. Run git init first.")
-    add = _git(project, "add", "-A")
-    if add.returncode:
-        raise SystemExit(add.stderr)
-    diff = _git(project, "diff", "--cached", "--quiet")
-    if diff.returncode == 0:
-        print("No changes to checkpoint.")
-        return
-    commit = _git(project, "commit", "-m", message)
-    if commit.returncode:
-        raise SystemExit(commit.stderr)
-    print(commit.stdout)
-
-
-def resume(project):
-    for name in ("AGENTS.md", "SKILL.md", "PROJECT_STATE.md", "HANDOFF.md"):
-        p = project / name
-        print(
-            f"\n===== {name} =====\n" + (p.read_text() if p.exists() else "[MISSING]")
-        )
-    head, status = (
-        _git(project, "log", "-5", "--oneline"),
-        _git(project, "status", "--short"),
-    )
-    print(
-        "\n===== GIT =====\n"
-        + (head.stdout if head.returncode == 0 else "No Git repository")
-        + "\nSTATUS:\n"
-        + (status.stdout if status.returncode == 0 else "")
-    )
+def limits(values):
+    result = {}
+    for value in values:
+        match = re.fullmatch(r"([A-Za-z0-9_]+)=(\d{1,3})", value)
+        if not match or int(match[2]) > 100 or match[1] in result:
+            raise ValueError("Use unique REGION=PERCENT limits in 0..100")
+        result[match[1]] = int(match[2])
+    return result
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        prog="gbc-agent", description="Cross-agent GBC project workflow"
+        prog="gbc-agent", description="Build and verify Game Boy Color ROMs"
     )
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    ap.add_argument(
+        "--brief", action="store_true", help="Compact JSON with local evidence"
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
     x = sub.add_parser("init")
     x.add_argument("name")
     x.add_argument("--destination", default=".")
     x.add_argument("--template", choices=("basic", "empty", "render"), default="basic")
-    for cmd in ("doctor", "resume"):
-        x = sub.add_parser(cmd)
-        x.add_argument("--project", default=".")
-    x = sub.add_parser("handoff")
+    sub.add_parser("doctor")
+    x = sub.add_parser("build", help="Run make -B and bind fresh outputs")
     x.add_argument("--project", default=".")
-    x.add_argument("--agent", required=True)
-    x.add_argument("--summary", required=True)
-    x.add_argument("--next-task", default="")
-    x.add_argument("--acceptance", default="")
-    x.add_argument("--validation", default="NOT RUN")
-    x = sub.add_parser("relay")
-    x.add_argument("--project", default=".")
-    x = sub.add_parser("checkpoint")
-    x.add_argument("--project", default=".")
-    x.add_argument("-m", "--message", default="chore: checkpoint before agent handoff")
+    x.add_argument("--rom", default="game.gbc")
+    x = sub.add_parser("budget")
+    x.add_argument("source", help="Built ROM or linker map")
+    x.add_argument("--compare", metavar="BASELINE")
+    x.add_argument("--packing", metavar="JSON")
+    x.add_argument("--baseline-packing", metavar="JSON")
+    x.add_argument("--reserve-kib", type=int, default=0)
+    x.add_argument("--fill", type=lambda n: int(n, 0), default=255)
+    x.add_argument(
+        "--max", dest="limits", action="append", default=[], metavar="REGION=PCT"
+    )
+    x = sub.add_parser("inspect")
+    x.add_argument("rom")
+    x = sub.add_parser("test", help="Capture a smoke test")
+    x.add_argument("rom")
+    x.add_argument("--frames", type=int, default=600)
+    x.add_argument("--output", default="artifacts")
+    x.add_argument("--inputs", default="")
     x = sub.add_parser("assets")
     x.add_argument("png")
-    x.add_argument("--out", required=True)
+    mode = x.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--out")
+    mode.add_argument(
+        "--audit", action="store_true", help="Check the sheet without writing files"
+    )
     x.add_argument("--kind", choices=["bg", "obj"], default="bg")
+    x.add_argument("--name", default="art")
     x.add_argument("--no-flips", action="store_true")
     x.add_argument("--budget", type=int, default=256)
     x = sub.add_parser("bootstrap")
@@ -174,8 +129,6 @@ def main(argv=None):
     x.add_argument(
         "--platform",
         choices=[
-            "auto",
-            "all",
             "generic",
             "antigravity",
             "cursor",
@@ -183,9 +136,12 @@ def main(argv=None):
             "grok",
             "codex",
         ],
-        default="auto",
+        default="generic",
     )
     x.add_argument("--revision")
+    x.add_argument(
+        "--update", action="store_true", help="Replace an unchanged generated pin"
+    )
     opts = x.add_mutually_exclusive_group()
     opts.add_argument("--dry-run", action="store_true")
     opts.add_argument("--setup", action="store_true")
@@ -193,12 +149,32 @@ def main(argv=None):
     x = sub.add_parser("cart-check", help="Check a ROM, reserved tail and offline dump")
     x.add_argument("rom")
     x.add_argument("--readback")
+    x.add_argument("--release", help="Independent release ROM or ZIP")
+    x.add_argument("--member", help="Exact ROM path inside the ZIP")
+    x.add_argument("--expected-sha256", help="Digest of the previously approved ROM")
     x.add_argument("--reserve-kib", type=int, default=0)
     x.add_argument("--fill", type=lambda n: int(n, 0), default=255)
     x = sub.add_parser("qa", help="Replay a JSON suite of PyBoy routes")
     x.add_argument("rom")
     x.add_argument("plan")
+    x.add_argument(
+        "--compare",
+        metavar="BASELINE",
+        help="Replay both ROMs and compare every RGB and OAM frame",
+    )
     x.add_argument("--output", default="artifacts")
+    x.add_argument(
+        "--require-assertions",
+        action="store_true",
+        help="Fail on any capture-only route",
+    )
+    x.add_argument(
+        "--require-route",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="Require a named route to pass",
+    )
     x.add_argument("--save", help="Existing raw battery SRAM fixture")
     x = sub.add_parser(
         "privacy-check", help="Scan Git identities, index and outgoing history offline"
@@ -212,86 +188,136 @@ def main(argv=None):
     x.add_argument(
         "--install-hooks", action="store_true", help="Install local Git guards"
     )
+    for child in sub.choices.values():
+        child.add_argument(
+            "--brief",
+            action="store_true",
+            default=argparse.SUPPRESS,
+            help="Compact JSON with local evidence",
+        )
     a = ap.parse_args(argv)
+    try:
+        result = dispatch(a)
+        if a.cmd == "bootstrap" and a.setup:
+            proc = subprocess.run(
+                ["bash", "scripts/gbc.sh", "setup"],
+                cwd=a.project,
+                stdout=sys.stderr,
+                check=False,
+            )
+            result["setup"] = "FAIL" if proc.returncode else "PASS"
+            if proc.returncode:
+                result["errors"] = ["Project setup failed"]
+    except (
+        ValueError,
+        OSError,
+        ImportError,
+        RuntimeError,
+        subprocess.SubprocessError,
+    ) as exc:
+        message = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+        if a.cmd == "privacy-check":
+            message = "Privacy inspection incomplete. Check Git data, permissions and existing hooks."
+        if isinstance(exc, ImportError):
+            message = "Missing dependency. Install the required extra for this command."
+        result = dict(
+            status="UNSUPPORTED"
+            if isinstance(exc, (ImportError, NotImplementedError))
+            else "ERROR",
+            errors=[str(exc) if isinstance(exc, NotImplementedError) else message],
+        )
+    result.setdefault(
+        "status",
+        "FAIL" if result.get("errors") or result.get("ok") is False else "PASS",
+    )
+    result.update(schema_version=1, devkit=__version__)
+    classify(a.cmd, result)
+    try:
+        text = render(a.cmd, result, a.brief)
+    except (ValueError, OSError):
+        print('{"status":"ERROR","code":"REPORT_WRITE_ERROR","schema_version":1}')
+        return 2
+    print(text, flush=True)
+    if result["status"] in ("ERROR", "UNSUPPORTED"):
+        return 2
+    if result["status"] == "FAIL":
+        return 1
+    return 0
+
+
+def dispatch(a):
     if a.cmd == "privacy-check":
         from .privacy import ScanError, check
 
         try:
-            result = check(
-                a.project, staged=a.staged, base=a.base, hooks=a.install_hooks
-            )
+            return check(a.project, staged=a.staged, base=a.base, hooks=a.install_hooks)
         except ScanError as exc:
-            ap.error(str(exc))
-        except (ValueError, OSError):
-            ap.error(
-                "Privacy inspection incomplete. Review local Git data and permissions."
-            )
-        print(json.dumps(result, indent=2))
-        return 0 if result["ok"] else 1
-    if a.cmd in ("cart-check", "qa"):
-        from .cartridge import cart_check
-        from .qa import run_suite
-
-        try:
-            result = (
-                cart_check(a.rom, a.readback, a.reserve_kib, a.fill)
-                if a.cmd == "cart-check"
-                else run_suite(a.rom, a.plan, a.output, a.save)
-            )
-        except (ValueError, ImportError, OSError, RuntimeError) as exc:
-            ap.error(str(exc))
-        print(json.dumps(result, indent=2))
-        return int(bool(result["errors"]))
-    if a.cmd in ("bootstrap", "verify"):
-        from .bootstrap import bootstrap, verify
-
-        try:
-            result = (
-                verify()
-                if a.cmd == "verify"
-                else bootstrap(a.project, a.platform, a.revision, a.dry_run)
-            )
-        except (ValueError, ImportError, OSError, subprocess.SubprocessError) as exc:
-            ap.error(str(exc))
-        print(json.dumps(result, indent=2), flush=True)
-        if a.cmd == "bootstrap" and a.setup:
-            return subprocess.run(
-                ["bash", "scripts/gbc.sh", "setup"], cwd=a.project
-            ).returncode
-        return 0
-    if a.cmd == "assets":
-        from .assets import export
-
-        try:
-            print(
-                json.dumps(
-                    export(a.png, a.out, a.kind, not a.no_flips, a.budget), indent=2
-                )
-            )
-        except (ValueError, OSError) as exc:
-            ap.error(str(exc))
-        return 0
+            raise ValueError("Privacy check incomplete") from exc
+    if a.cmd == "doctor":
+        return doctor()
     if a.cmd == "init":
         init_project(a.name, a.destination, a.template)
-        return 0
-    p = pathlib.Path(a.project).expanduser().resolve()
-    if a.cmd == "doctor":
-        return doctor(p)
-    if a.cmd == "handoff":
-        handoff(p, a.agent, a.summary, a.next_task, a.acceptance, a.validation)
-        return 0
-    if a.cmd == "checkpoint":
-        checkpoint(p, a.message)
-        return 0
-    if a.cmd == "relay":
-        data = latest(p)
-        print(json.dumps(data, ensure_ascii=False, indent=2))
-        return 0 if data["status"] == "ready" else 1
-    if a.cmd == "resume":
-        print("Handoff status:", latest(p)["status"])
-        resume(p)
-        return 0
-    return 2
+        return dict(template=a.template)
+    if a.cmd == "build":
+        return build(a.project, a.rom)
+    if a.cmd == "budget":
+        return budget(
+            a.source,
+            limits(a.limits),
+            compare=a.compare,
+            reserve_kib=a.reserve_kib,
+            fill=a.fill,
+            packing=a.packing,
+            baseline_packing=a.baseline_packing,
+        )
+    if a.cmd == "inspect":
+        from .devkit import inspect
+
+        return inspect(a.rom)
+    if a.cmd == "test":
+        from .devkit import test
+
+        return test(a.rom, a.frames, a.output, a.inputs)
+    if a.cmd == "cart-check":
+        from .cartridge import cart_check
+
+        return cart_check(
+            a.rom,
+            a.readback,
+            a.reserve_kib,
+            a.fill,
+            release=a.release,
+            member=a.member,
+            expected_sha256=a.expected_sha256,
+        )
+    if a.cmd == "qa":
+        from .qa import run_suite
+
+        return run_suite(
+            a.rom,
+            a.plan,
+            a.output,
+            a.save,
+            require_assertions=a.require_assertions,
+            required=a.require_route,
+            compare=a.compare,
+        )
+    if a.cmd == "verify":
+        from .bootstrap import verify
+
+        return verify()
+    if a.cmd == "bootstrap":
+        from .bootstrap import bootstrap
+
+        return bootstrap(a.project, a.platform, a.revision, a.dry_run, a.update)
+    if a.cmd == "assets":
+        from .assets import audit, export
+
+        if a.audit:
+            return audit(a.png, a.kind, not a.no_flips, a.budget, a.name)
+
+        return export(a.png, a.out, a.kind, not a.no_flips, a.budget, a.name)
+    raise ValueError("Unknown command")
 
 
 if __name__ == "__main__":

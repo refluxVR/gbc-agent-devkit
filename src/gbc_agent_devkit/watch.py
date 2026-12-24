@@ -26,6 +26,7 @@ def validate_watch(spec, frames):
         "stable",
         "audio",
         "sequence_sha256",
+        "scroll_x",
     }
     if not isinstance(spec, dict) or not spec or spec.keys() - allowed:
         raise ValueError(f"Expected watch fields from {sorted(allowed)}")
@@ -34,6 +35,17 @@ def validate_watch(spec, frames):
         or not re.fullmatch("[0-9a-f]{64}", spec["sequence_sha256"])
     ):
         raise ValueError("Invalid lowercase sequence SHA-256")
+    if "scroll_x" in spec:
+        scroll = spec["scroll_x"]
+        if (
+            not isinstance(scroll, dict)
+            or set(scroll) != {"line", "delta"}
+            or type(scroll["line"]) is not int
+            or not 0 <= scroll["line"] < 144
+            or type(scroll["delta"]) is not int
+            or not -128 <= scroll["delta"] <= 127
+        ):
+            raise ValueError("Expected scroll_x line 0..143 and signed byte delta")
     if "region" in spec:
         box(spec["region"])
     for key, low in (("first_change_by", 1), ("max_unchanged", 0)):
@@ -65,6 +77,10 @@ class Watch:
         self.active = self.samples = 0
         self.onset = None
         self.wav = None
+        self.scroll = spec.get("scroll_x")
+        self.mismatch = None
+        if self.scroll:
+            self.x = p.screen.tilemap_position_list[self.scroll["line"]][0]
 
     def _pixels(self, p):
         return p.screen.image.crop(self.rect).convert("RGB").tobytes()
@@ -80,6 +96,12 @@ class Watch:
             self.wav.close()
 
     def sample(self, p, frame):
+        if self.scroll:
+            x = p.screen.tilemap_position_list[self.scroll["line"]][0]
+            delta = (x - self.x + 128) % 256 - 128
+            if delta != self.scroll["delta"] and self.mismatch is None:
+                self.mismatch = dict(frame=frame, actual=delta)
+            self.x = x
         pixels = self._pixels(p)
         self.digest.update(pixels)
         if pixels == self.previous:
@@ -104,6 +126,11 @@ class Watch:
         digest = self.digest.hexdigest()
         if "sequence_sha256" in spec and digest != spec["sequence_sha256"]:
             errors.append("RGB sequence mismatch")
+        if self.mismatch:
+            errors.append(
+                f"Frame {self.mismatch['frame']}: SCX delta expected "
+                f"{self.scroll['delta']}, got {self.mismatch['actual']}"
+            )
         offset = self.first - self.start if self.first else None
         if "first_change_by" in spec and (
             offset is None or offset > spec["first_change_by"]
@@ -129,6 +156,8 @@ class Watch:
             "longest_unchanged": self.longest,
             "errors": [f"Frames {self.start + 1}-{end}: {e}" for e in errors],
         }
+        if self.scroll:
+            result["scroll_x"] = dict(**self.scroll, first_mismatch=self.mismatch)
         if self.wav:
             result.update(
                 wav=self.path.name,

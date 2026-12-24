@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.7.1
+
+- Added paired replay with per-ROM symbols, isolated saves, first differences and screenshots around them.
+- Split ROM capacity, linked bytes and optional project-reported packing costs in budget comparisons.
+- Added approved SHA-256 and release file or ZIP member checks alongside offline readback.
+- Added optional brief JSON, local build diagnostics, paired regression fixtures and a token benchmark.
+
+## 0.7.0
+
+- Unified ROM inspection, smoke capture, Make builds, linker budgets and symbol assertions in the CLI.
+- Added build manifests, fixed-WRAM .sym checks, required route names and read-only PNG audits.
+- Reduced the default launcher to a generic profile with explicit revision changes and optional single-platform configuration.
+- Removed the server, automatic Git commits, handoff workflows and duplicate template trees.
+
+## 0.6.1
+
+- Separated per-line road movement from animated particles and added strict assertion coverage.
+- Kept private notes out of the initial index. Added distinct header prefixes for multiple sheets.
+
 ## 0.6.0
 - Added offline Git privacy checks for CLI and MCP, with optional local pre-commit, commit-msg and pre-push hooks. See the [privacy guide](docs/PRIVACY.md).
 

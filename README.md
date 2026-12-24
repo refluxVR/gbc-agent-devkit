@@ -1,77 +1,60 @@
-# GBC Agent DevKit v0.6.0
+# GBC Agent DevKit 0.7.1
 
-Develop Game Boy Color games with a shared project folder, a Python CLI and an optional local MCP server. Keep source, design decisions and test evidence together when switching coding agents. MIT licensed. Independent of Nintendo, ModRetro and AI providers. No device connection or flashing.
+Build and verify Game Boy Color ROMs with a command line for developers, automation and coding agents. Replay inputs, check game state, inspect linker budgets and compare cartridge dumps offline. MIT licensed. Independent of Nintendo, ModRetro and AI providers.
 
-## Connect an existing game or cloud repository
+## Try a real ROM
 
-Follow the [one-time setup guide](docs/BOOTSTRAP.md) for Antigravity Web, Claude Code, Grok, Cursor or Codex. Bootstrap with `--platform all --setup` from a separate DevKit checkout. New sessions use `bash scripts/gbc.sh setup`. Toolchain verification runs in a temporary directory.
-
-## Standalone quick start
-
-Install Python 3.10+, Git, Make and [GBDK-2020](https://github.com/gbdk-2020/gbdk-2020/releases). Set GBDK_HOME to the folder containing bin/lcc. Run these commands from the extracted toolkit on macOS or Linux.
+Use Python 3.10+, Make and [GBDK-2020](https://github.com/gbdk-2020/gbdk-2020/releases) 4.6.0 on Linux or macOS. Run from the toolkit checkout with GBDK_HOME pointing to the directory containing bin/lcc.
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install ".[emulator,mcp]"
-export GBDK_HOME="/absolute/path/to/gbdk"
-gbc-agent init ExampleGame
-cd ExampleGame
+python -m pip install ".[emulator]"
 gbc-agent doctor
-make
-python -m gbc_agent_devkit.devkit inspect game.gbc
-python -m gbc_agent_devkit.devkit test game.gbc --frames 222 --inputs none:150,right:30,none:6,left:30,none:6
+gbc-agent verify
+demo="$(mktemp -d)/Demo"
+gbc-agent init Demo --destination "$(dirname "$demo")"
+gbc-agent build --project "$demo"
+gbc-agent inspect "$demo/game.gbc"
+gbc-agent budget "$demo/game.gbc" --max ROM_0=90
+gbc-agent qa "$demo/game.gbc" docs/qa-symbols.json --require-assertions
 ```
 
-The basic ROM displays a movable sprite. Inspect the screenshots under artifacts/. A generic smoke test records frames. The integration suite also checks movement and pixels. Install with `python -m pip install .` for the CLI and PNG exporter alone. Doctor checks the full setup and returns nonzero for missing extras.
+The last command checks that pressing Right moves a sprite from x=80 to 110 in OAM coordinates and that Left restores its starting position. The plan checks the linked variable and the sprite. Break the input handler and run build and qa again to see the failure.
 
-## Replay routes and verify a release
+## Use your own game
 
-Run `gbc-agent qa game.gbc routes.json` to replay simultaneous inputs, check pixels and memory, and sample sprites per line. Start with the [basic example](docs/qa-basic.json). Each route boots independently. Use `gbc-agent cart-check game.gbc --readback dump.gbc` to compare an offline dump bank by bank. [QA and cartridge guide](docs/RELEASE-v0.5.0.md)
-
-Try [Orbit](examples/orbit/main.c) for fixed-point perspective, held-button timing and stereo cues. Build with `make -C examples/orbit` and run `gbc-agent qa examples/orbit/game.gbc examples/orbit/routes.json` with PyBoy 2.9+.
-
-## Rendering example
-
-Try `gbc-agent init Drive --template render` in a new directory, then run make inside Drive. The CGB example includes parallax, streamed road columns, a layered vehicle and a palette switch. See [rendering and test limits](docs/RELEASE-v0.4.0.md).
-
-## PNG assets
-
-Convert a static PNG with `gbc-agent assets stage.png --kind bg --out art`. Get 2bpp patterns, a tile map, CGB attributes, RGB555 palettes, a GBDK header and a budget report. See [asset guide](docs/ASSETS.md) for limits and C code.
-
-## Switch coding agents
-
-Read AGENTS.md, SKILL.md, PROJECT_STATE.md and HANDOFF.md. For clients without Markdown imports, ask them to open AGENTS.md explicitly. Update the design and test ledger before recording a handoff.
+No template or project metadata is required for an existing ROM. Install with `python -m pip install .` for offline inspection, budget analysis and PNG tools. Add the emulator extra for test, qa and verify. Run Make and setup only in trusted projects.
 
 ```sh
-gbc-agent handoff --agent Codex --summary "Tested the first scene." --next-task "Check sprite overlap" --acceptance "At most ten sprites per line"
-gbc-agent relay
-gbc-agent resume
+gbc-agent inspect game.gbc
+gbc-agent test game.gbc --frames 180 --inputs none:150,right:30
+gbc-agent qa game.gbc routes.json --require-route "start game"
+gbc-agent budget game.map
+gbc-agent cart-check game.gbc --readback dump.gbc
 ```
 
-Git is optional for history. Initialize a repository inside the game folder to track it independently. Review git status before using checkpoint, which stages and commits all changes. Check file names in handoff notes and remove sensitive information before sharing. Use separate worktrees for simultaneous edits. [CLI](docs/CLI.md) · [Handoff](docs/AGENT-HANDOFF.md)
+A smoke test captures screenshots. A regression gate needs assertions. Use `--require-assertions` for every route or repeat `--require-route NAME` for mandatory cases. The [QA guide](docs/QA.md) covers variable names, fixed addresses, scroll checks, sample saves and limitations. Emulation cannot certify hardware timing, sound quality or physical saves.
 
-## Before publishing
+- [CLI and build evidence](docs/CLI.md) covers Make integration, limits and exit codes.
+- [Optional project launcher](docs/BOOTSTRAP.md) pins a revision and can install one platform profile.
+- [Asset checks and conversion](docs/ASSETS.md) cover tile and palette limits.
+- [Privacy](docs/PRIVACY.md) covers local hooks, history checks and redaction.
+- [Orbit](examples/orbit/main.c) exercises perspective and held inputs. Run `make -C examples/orbit` and `gbc-agent qa examples/orbit/game.gbc examples/orbit/routes.json --require-assertions`.
+- Use `gbc-agent init Drive --template render` with [the road plan](docs/qa-render.json) to check per-line scroll, the boundary and animated particles independently.
 
-Run `gbc-agent privacy-check --staged` in the game repository. Review `gbc-agent privacy-check --base origin/main` before updating an existing main branch. Use `gbc-agent privacy-check` for the complete local HEAD history. [Private configuration and optional Git hooks](docs/PRIVACY.md) stay local to each clone.
+## Compare two builds
 
-## MCP over stdio
-
-Configure the absolute path to gbc-agent-mcp in your virtual environment, and pass GBDK_HOME to the server process.
-
-```json
-{"mcpServers":{"gbc":{"command":"/absolute/kit/.venv/bin/gbc-agent-mcp","args":["--root","/absolute/game"],"env":{"GBDK_HOME":"/absolute/gbdk"}}}}
-```
-
-Tools include get_project_context, prepare_handoff, build_project, inspect_rom, smoke_test, export_assets, run_qa, cart_check and privacy_check. Use only trusted projects. Make executes local project commands with your permissions. The project root check does not sandbox builds.
-
-## Verification
-
-From the toolkit root after full installation, run both commands.
+Keep each ROM beside its own build manifest and linker outputs. From a game checkout, run
 
 ```sh
-python -m unittest discover -s tests -v
-python tests/integration.py
+gbc-agent budget game.gbc --compare previous/game.gbc --brief
+gbc-agent qa game.gbc routes.json --compare previous/game.gbc --require-assertions --brief
+gbc-agent cart-check game.gbc --release player.zip --member game.gbc --brief
 ```
 
-[v0.5.0 validation](docs/RELEASE-v0.5.0.md#validation) · [v0.6.0 privacy guide](docs/PRIVACY.md) · [Changelog](CHANGELOG.md)
+These measure different things. The budget compares linked bytes and image sizes. QA checks every RGB and OAM frame and the specified memory checkpoints. The release check reads the named ZIP member and requires byte equality. Use [brief output](docs/CLI.md#brief-output) for routine checks and keep full reports local.
+
+## Verify the toolkit
+
+After installing the emulator extra, run `python -m unittest discover -s tests -v`, `python tests/integration.py` and `python tests/paired.py`. The integration suite compiles disposable ROMs and checks deliberately broken versions. No device access or flashing. See the [changelog](CHANGELOG.md).

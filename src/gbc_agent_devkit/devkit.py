@@ -1,6 +1,4 @@
-import argparse
 import hashlib
-import json
 import pathlib
 
 
@@ -67,10 +65,12 @@ def test(path, frames=600, output="artifacts", inputs=""):
         trace.append((key, n))
     if sum(n for _, n in trace) > frames:
         raise ValueError("Trace exceeds frame budget")
-    out = pathlib.Path(output)
-    out.mkdir(parents=True, exist_ok=True)
     import shutil
     import tempfile
+
+    root = pathlib.Path(output)
+    root.mkdir(parents=True, exist_ok=True)
+    out = root / pathlib.Path(tempfile.mkdtemp(prefix="test-", dir=root)).name
 
     with tempfile.TemporaryDirectory() as tmp:
         rom = pathlib.Path(tmp) / "test.gbc"
@@ -96,31 +96,8 @@ def test(path, frames=600, output="artifacts", inputs=""):
         finally:
             p.stop(save=False)
     return dict(
+        status="CAPTURED",
         frames=elapsed,
         screenshots=shots,
         scope="smoke test only; no gameplay assertions",
     )
-
-
-def main():
-    p = argparse.ArgumentParser()
-    s = p.add_subparsers(dest="cmd", required=True)
-    a = s.add_parser("inspect")
-    a.add_argument("rom")
-    a = s.add_parser("test")
-    a.add_argument("rom")
-    a.add_argument("--frames", type=int, default=600)
-    a.add_argument("--output", default="artifacts")
-    a.add_argument("--inputs", default="")
-    a = p.parse_args()
-    r = (
-        inspect(a.rom)
-        if a.cmd == "inspect"
-        else test(a.rom, a.frames, a.output, a.inputs)
-    )
-    print(json.dumps(r, indent=2))
-    return int(bool(r.get("errors")))
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

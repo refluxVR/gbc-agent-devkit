@@ -12,7 +12,7 @@ gbc-agent privacy-check
 
 All modes inspect the effective author and committer and the complete index, including staged versions of files edited again after staging. Unstaged and untracked files are outside this scope. The second command also checks every commit reachable from HEAD but not the selected base. Fetch the intended remote branch first. The third checks every commit reachable from HEAD, including prior versions of removed files. It may flag old, already published objects. It does not scan unrelated branches or reflogs.
 
-Exit 0 means no findings in scope. Exit 1 means review is required. Exit 2 means the scan was incomplete or the arguments were invalid. The read-only MCP tool `privacy_check` returns the same report for the server's project. Check `ok` and the tool error flag. The report shows the first 50 findings and total count. Locations identify an identity or commit, blob and line without printing the matched content or file name. To resolve a blob prefix locally, compare it with `git ls-files --stage` or `git ls-tree -r COMMIT`. Keep raw diagnostics private.
+Exit 0 means no findings in scope. Exit 1 means review is required. Exit 2 means the scan was incomplete or the arguments were invalid. The report shows the first 50 findings and total count. Locations identify an identity or commit, blob and line without printing the matched content or file name. To resolve a blob prefix locally, compare it with `git ls-files --stage` or `git ls-tree -r COMMIT`. Keep raw diagnostics private.
 
 ## Configure a clone
 

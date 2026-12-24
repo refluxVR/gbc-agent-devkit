@@ -56,3 +56,13 @@ class Assets(unittest.TestCase):
             export(self.png, self.out, flips=False, budget=1)
         self.assertEqual(export(self.png, self.out, budget=1)["saved_bytes"], 48)
         self.assertEqual(list((self.out / "attr.bin").read_bytes()), [0, 32, 64, 96])
+
+    def test_named_sheet(self):
+        Image.new("RGB", (8, 8)).save(self.png)
+        for invalid in ("", "3name", "x-y", "Macro", "x\n"):
+            with self.assertRaises(ValueError):
+                export(self.png, self.out, name=invalid)
+        export(self.png, self.out, name="sky")
+        header = (self.out / "art.h").read_text()
+        for identifier in ("GBC_SKY_H", "sky_tiles", "sky_map", "SKY_PALETTES"):
+            self.assertIn(identifier, header)

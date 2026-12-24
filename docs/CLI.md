@@ -1,32 +1,60 @@
-# CLI reference
+# Command guide
 
-Install from the repository root with `pip install -e .`.
+Use `gbc-agent COMMAND --help` for options. Default command results include schema_version, devkit and status. Exit 0 means the requested operation completed (PASS or CAPTURED). Exit 1 means a failed check or policy (FAIL). Exit 2 covers invalid inputs, unavailable capabilities (UNSUPPORTED) and execution errors (ERROR). Argument parser errors use stderr. Bootstrap sends setup logs to stderr.
 
-- `gbc-agent init <name> [--destination DIR]`: create a project with shared agent instructions and memory files. Refuses to overwrite a non-empty target.
-- `gbc-agent doctor [--project DIR]`: report Git, Make, GBDK_HOME, PyBoy, MCP SDK and required project-file availability. It does not install dependencies.
-- `gbc-agent resume [--project DIR]`: print the four canonical context files and Git state.
-- `gbc-agent handoff --agent NAME --summary TEXT [--project DIR]`: append a timestamped handoff record.
-- `gbc-agent checkpoint [-m MESSAGE] [--project DIR]`: stage and commit all project changes. Review `git status` first; this is intentionally explicit and does not push.
+| Command | Scope |
+| --- | --- |
+| `init NAME [--destination DIR] [--template basic\|render\|empty]` | Create a new folder without changing existing content |
+| `doctor` | Check Git, Make, lcc and romusage. Report optional PyBoy availability |
+| `verify` | Compile and play a disposable fixture, independent of your game |
+| `bootstrap --project DIR` | [Optional pinned launcher](BOOTSTRAP.md) |
+| `build [--project DIR] [--rom game.gbc]` | Run the default Make target with -B, validate the ROM and record fresh companion files |
+| `inspect ROM` | CGB flag, logo, ROM size and checksums |
+| `budget MAP_OR_ROM [--max REGION=PCT]` | Static linker usage by region |
+| `test ROM [--frames 600] [--inputs none:150,right:30]` | Single-button capture under artifacts/ |
+| `qa ROM PLAN [--output DIR] [--save FILE]` | [Replay, assert and collect evidence](QA.md) |
+| `assets PNG --audit` or `assets PNG --out DIR` | [Check or export a static PNG](ASSETS.md) |
+| `cart-check ROM [--readback FILE]` | Offline header, reserved tail and dump checks |
+| `privacy-check [--staged \| --base REF] [--install-hooks]` | [Local Git checks](PRIVACY.md) |
 
-For concurrent agents, prefer isolated Git worktrees and review commits before merging.
+## Build once, check matching evidence
 
-- `gbc-agent init NAME --template empty` creates context files only. Default basic also supplies a Makefile and C source.
-- `gbc-agent assets PNG --out DIR [--kind bg|obj] [--budget N] [--no-flips]` exports an 8×8 grid. See [asset guide](ASSETS.md).
-- `gbc-agent-mcp --root DIR` starts the stdio server after installation with the mcp extra.
+Use a trusted Makefile. Set GBDK_HOME, and pass `-Wl-m -Wl-j -Wm-yS` to GBDK lcc at link time to emit .map, .noi and .sym. The provided templates already do this. Use `gbc-agent build --project Game --rom build/level.gbc` if the default Make target emits Game/build/level.gbc. Use relative output paths inside the project. On Make failure the CLI returns a short diagnostic and a log path relative to the build project. Treat the complete build.log as confidential.
 
-## 0.4
-- `gbc-agent init Drive --template render` includes a CGB renderer and interactive scene.
-- `gbc-agent handoff` also accepts --next-task, --acceptance and --validation.
-- `gbc-agent relay` reads JSON task status. See [handoff protocol](AGENT-HANDOFF.md).
+Build writes level.build.json alongside the ROM, with the configured GBDK version code, ROM metadata and SHA-256 digests of the ROM and any fresh .sym and .map outputs. An existing companion left unchanged by Make is rejected. The fingerprints check consistency within a trusted build. They cannot establish the provenance of untrusted files or detect a deliberately incorrect Makefile. Rebuild after editing code. Keep the generated files, route evidence and saves private.
 
-## 0.4.1
-- `gbc-agent bootstrap [--project DIR] [--platform auto|generic|all|antigravity|grok|claude|codex|cursor] [--revision SHA] [--dry-run|--setup]` adds missing integration files. See [bootstrap guide](BOOTSTRAP.md).
-- `gbc-agent verify` builds and plays a disposable probe. It requires the full development environment.
+Symbol checks require a matching manifest and .sym file. A ROM budget requires its matching manifest and .map. Direct map analysis works without a manifest and reports a null ROM digest. Fixed addresses, screenshot assertions and cart checks work on standalone ROMs.
 
-## 0.5.0
-- `gbc-agent qa ROM PLAN.json [--save RAW.sav] [--output DIR]` runs PyBoy routes. MCP equivalent `run_qa(rom, plan, save=None)`.
-- `gbc-agent cart-check ROM [--readback DUMP] [--reserve-kib N] [--fill 0xff]` checks a release offline. MCP equivalent `cart_check(rom, readback=None, reserve_kib=0, fill=255)`.
-- Both commands work after setup with `bash scripts/gbc.sh` in place of `gbc-agent` on a 0.5.0 checkout. See [plan format and limitations](RELEASE-v0.5.0.md).
+## Budget limits
 
-## 0.6.0
-- `gbc-agent privacy-check [--project DIR] [--staged | --base REV] [--install-hooks]` checks Git data locally. MCP `privacy_check(staged=False, base=None)` only reads. See the [privacy guide](PRIVACY.md) for scope, findings and limitations.
+```sh
+gbc-agent budget game.gbc --max ROM_0=90 --max WRAM_LO=80
+gbc-agent budget game.map
+```
+
+Uses GBDK romusage JSON and linker areas. Each limit is an integer percentage from 0 to 100, compared against raw bytes before rounding. Get region names from the unfiltered report. A requested but missing region is an error. Unlisted banks, stack peaks, shadow OAM, dynamically allocated memory and loaded VRAM may be unknown. Never infer unused space from a missing row or count padding bytes in a ROM to estimate capacity.
+
+One ROM bank is 16 KiB. MBC5 images above 4 MiB trigger a warning in ROM-bound budgets. Check 9-bit switching, banked calls, bankpack and the target cartridge. ROM inspection and readback comparisons remain independent of this policy.
+
+## Compare budgets
+
+```sh
+gbc-agent budget new/game.gbc --compare old/game.gbc --reserve-kib 64 --max ROM_0=90
+gbc-agent budget new/game.gbc --compare old/game.gbc --packing new/parts.json --baseline-packing old/parts.json
+```
+
+Deltas are candidate minus baseline. Percentage limits apply to the candidate. Reserve checks apply to both ROMs. Each report lists image capacity, bytes used in reported ROM banks and the highest nonempty ROM bank. Delta values for missing regions are null. A bare map has no ROM capacity or reserve evidence. For example, relinking the same fixture at 8 and 4 MiB can leave the linked bytes unchanged. Capacity alone cannot quantify compression.
+
+Each optional packing file must be a JSON object with the exact lowercase ROM digest in `rom_sha256` and nonnegative integer byte counts for `tiles`, `indices`, `commands`, `alignment` and `decoder_buffer`. The first four counts sum to stored_bytes. Decoder memory is separate. The project supplies these counts. The tool verifies the binding and arithmetic. Both breakdowns are required for a packing delta.
+
+## Brief output
+
+Append `--brief` to any command. Check the exit code and status before reading details. A failing check retains its code, errors, warnings and applicable route requirements. Paired QA includes per-channel counts and the first differing route's details. Read the referenced report for other routes, hashes and screenshots. Avoid pasting raw logs into prompts.
+
+QA always writes evidence. Brief build, inspect, budget, test and cart-check results store their full JSON in a new folder under artifacts/ in the current directory. A storage failure returns exit 2. Privacy findings, input errors and other commands retain their fields with compact whitespace. Brief mode adds no reports to privacy checks or bootstrap dry runs. Keep artifacts/ ignored in every working directory. Names, paths, memory and screenshots can contain private information.
+
+### Measure CLI output
+
+In a development environment with the emulator extra, GBDK 4.6.0 and optional `tiktoken 0.14.0`, run `python tests/measure_tokens.py`. The first run may download the public o200k_base vocabulary. Token counting is local. The CLI has no tokenizer dependency.
+
+The benchmark counts one invocation per scenario, including failures. It compares default stdout with minified JSON and the same result rendered in brief mode. Each includes the trailing newline. Generated evidence paths cause small run-to-run variations. The aggregate is the reduction in total stdout tokens for that mix of commands. It excludes stderr, prompts, model responses, follow-up file reads and billing.

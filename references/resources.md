@@ -5,5 +5,4 @@
 - https://github.com/Baekalfen/PyBoy — emulator automation
 - https://sameboy.github.io/ — independent emulator
 - https://www.gbstudio.dev/ — alternative authoring tool
-- https://modelcontextprotocol.io/ — MCP protocol
 Consult upstream documentation for installed versions. No upstream binaries or assets are bundled.

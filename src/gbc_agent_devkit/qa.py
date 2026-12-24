@@ -4,10 +4,13 @@ import hashlib
 import json
 import re
 import tempfile
-from contextlib import nullcontext
+from contextlib import ExitStack, closing, nullcontext
 from importlib.metadata import version
 from pathlib import Path
 
+from . import __version__
+from . import memory as mem
+from .build import companion, digest
 from .devkit import inspect_bytes
 from .watch import Watch, box, validate_watch
 
@@ -78,9 +81,7 @@ def validate(routes):
             if not isinstance(memory, dict):
                 raise ValueError("Expected memory object")  # noqa: TRY004 - invalid JSON field
             for address, expected in memory.items():
-                if not re.fullmatch("0x[0-9a-fA-F]{4}", address):
-                    raise ValueError("Expected address like 0xc012")
-                _number(expected, 0, 255)
+                mem.condition(address, expected)
         if "max_line" not in route and not any(
             "check" in s or "watch" in s for s in steps
         ):
@@ -108,7 +109,7 @@ def line_peak(oam, lcdc):
     return peak, line
 
 
-def _checkpoint(p, check, frame, path):
+def _checkpoint(p, check, frame, path, symbols):
     image = p.screen.image.convert("RGB")
     image.save(path)
     x, y, w, h = check.get("region", [0, 0, 160, 144])
@@ -119,11 +120,11 @@ def _checkpoint(p, check, frame, path):
         errors.append(f"Frame {frame}: RGB mismatch, expected {check['rgb_sha256']}")
     values = {}
     for addr, expected in check.get("memory", {}).items():
-        values[addr] = p.memory[int(addr, 16)]
-        if values[addr] != expected:
-            errors.append(
-                f"Frame {frame}: {addr} expected {expected}, got {values[addr]}"
-            )
+        value, low, high = mem.read(p.memory, addr, expected, symbols)
+        values[addr] = value
+        if not low <= value <= high:
+            goal = str(low) if low == high else f"{low}..{high}"
+            errors.append(f"Frame {frame}: {addr} expected {goal}, got {value}")
     return {
         "frame": frame,
         "screenshot": path.name,
@@ -134,7 +135,14 @@ def _checkpoint(p, check, frame, path):
     }
 
 
-def _play(p, route, output, index):
+def _play(p, route, output, index, symbols=None):
+    results = []
+    for _ in _replay(p, route, output, index, symbols, results):
+        pass
+    return results[0]
+
+
+def _replay(p, route, output, index, symbols, results):
     p.set_emulation_speed(0)
     held = set()
     frame = 0
@@ -159,45 +167,124 @@ def _play(p, route, output, index):
                 spec, p, frame, output / f"route-{index:03}-from-{frame + 1:06}.wav"
             )
         with context as watcher:
-            for _ in range(step["frames"]):
+            for n in range(step["frames"]):
                 if not p.tick(1, render=True):
                     raise RuntimeError("Emulator stopped early")
                 frame += 1
-                count, line = line_peak(p.memory[0xFE00:0xFEA0], p.memory[0xFF40])
+                oam = bytes(p.memory[0xFE00:0xFEA0])
+                count, line = line_peak(oam, p.memory[0xFF40])
                 if count > route.get("max_line", 10):
                     over_limit_frames += 1
                 if count > peak["count"]:
                     peak = {"count": count, "frame": frame, "line": line}
                 if watcher:
                     watcher.sample(p, frame)
+                values = {}
+                if n + 1 == step["frames"] and "check" in step:
+                    spec = step["check"]
+                    asserted |= "rgb_sha256" in spec or bool(spec.get("memory"))
+                    shot = output / f"route-{index:03}-frame-{frame:06}.png"
+                    result = _checkpoint(p, spec, frame, shot, symbols or {})
+                    checks.append(result)
+                    errors.extend(result["errors"])
+                    values = result["memory"]
+                yield frame, oam, values
         if watcher:
             window = watcher.result(frame)
             watches.append(window)
             errors.extend(window["errors"])
-        if "check" in step:
-            spec = step["check"]
-            asserted |= "rgb_sha256" in spec or bool(spec.get("memory"))
-            shot = output / f"route-{index:03}-frame-{frame:06}.png"
-            result = _checkpoint(p, spec, frame, shot)
-            checks.append(result)
-            errors.extend(result["errors"])
     if "max_line" in route and peak["count"] > route["max_line"]:
         errors.append(f"OAM line peak {peak['count']} exceeds {route['max_line']}")
-    status = "failed" if errors else ("passed" if asserted else "captured")
-    return {
-        "name": route["name"],
-        "status": status,
-        "frames": frame,
-        "oam_peak": peak,
-        "over_limit_frames": over_limit_frames,
-        "checkpoints": checks,
-        "watches": watches,
-        "errors": errors,
-    }
+    status = "FAIL" if errors else ("PASS" if asserted else "CAPTURED")
+    results.append(
+        {
+            "name": route["name"],
+            "status": status,
+            "frames": frame,
+            "oam_peak": peak,
+            "over_limit_frames": over_limit_frames,
+            "checkpoints": checks,
+            "watches": watches,
+            "errors": errors,
+        }
+    )
 
 
-def run_suite(rom, plan, output="artifacts", save=None):
+def _input(rom, routes, ram):
+    data = Path(rom).read_bytes()
+    meta = inspect_bytes(data)
+    if meta["errors"]:
+        raise ValueError(", ".join(meta["errors"]))
+    need_symbols = any(
+        not mem.ADDRESS.fullmatch(key)
+        for r in routes
+        for step in r["steps"]
+        for key in step.get("check", {}).get("memory", {})
+    )
+    sym = companion(rom, data, "sym") if need_symbols else None
+    symbols = mem.resolve(routes, sym) if need_symbols else {}
+    if ram is not None:
+        kib = {2: 8, 3: 32, 4: 128, 5: 64}.get(data[0x149])
+        if data[0x147] not in (0x03, 0x13, 0x1B) or not kib or len(ram) != kib * 1024:
+            raise ValueError(
+                "Expected matching raw SRAM for MBC1/3/5 + RAM + battery (no RTC)"
+            )
+    return (
+        data,
+        symbols,
+        dict(rom_sha256=meta["sha256"], sym_sha256=digest(sym) if sym else None),
+    )
+
+
+def _machine(stack, cart, ram, audio):
     from pyboy import PyBoy
+
+    if ram is not None:
+        cart.with_suffix(".gbc.ram").write_bytes(ram)
+    p = PyBoy(str(cart), window="null", sound_emulated=audio)
+    stack.callback(p.stop, save=False)
+    return p
+
+
+def _paired(route, index, folder, machines, inputs):
+    from .compare import FrameDiff
+
+    diff = FrameDiff(folder, index)
+    results = []
+    with ExitStack() as stack:
+        streams = [
+            stack.enter_context(
+                closing(_replay(machine, route, output, index, source[1], results))
+            )
+            for machine, output, source in zip(
+                machines, (folder / "baseline", folder), inputs, strict=True
+            )
+        ]
+        for left, right in zip(*streams, strict=True):
+            diff.sample(*machines, left, right)
+    baseline, candidate = results
+    changes = diff.result()
+    candidate["baseline"] = baseline
+    candidate["comparison"] = changes
+    if baseline["errors"]:
+        candidate["errors"].append("Baseline assertion failed")
+    if changes["first_frame"] is not None:
+        candidate["errors"].append(f"ROM difference at frame {changes['first_frame']}")
+    if candidate["errors"]:
+        candidate["status"] = "FAIL"
+    return candidate
+
+
+def run_suite(
+    rom,
+    plan,
+    output="artifacts",
+    save=None,
+    *,
+    require_assertions=False,
+    required=(),
+    compare=None,
+):
 
     raw = Path(plan).read_bytes()
     routes = json.loads(raw, object_pairs_hook=_unique_fields)
@@ -207,35 +294,38 @@ def run_suite(rom, plan, output="artifacts", save=None):
     )
     if audio and tuple(int(n) for n in version("pyboy").split(".")[:2]) < (2, 9):
         raise ValueError("Audio windows require PyBoy >= 2.9")
-    data = Path(rom).read_bytes()
-    meta = inspect_bytes(data)
-    if meta["errors"]:
-        raise ValueError(", ".join(meta["errors"]))
-    ram = None
-    if save is not None:
-        ram = Path(save).read_bytes()
-        kib = {2: 8, 3: 32, 4: 128, 5: 64}.get(data[0x149])
-        if data[0x147] not in (0x03, 0x13, 0x1B) or not kib or len(ram) != kib * 1024:
-            raise ValueError(
-                "Expected matching raw SRAM for MBC1/3/5 + RAM + battery (no RTC)"
-            )
+    ram = Path(save).read_bytes() if save is not None else None
+    inputs = [
+        _input(path, routes, ram)
+        for path in ([compare, rom] if compare is not None else [rom])
+    ]
     root = Path(output)
+    if root.is_symlink():
+        raise ValueError("Refusing symlink evidence directory")
     root.mkdir(parents=True, exist_ok=True)
-    folder = Path(tempfile.mkdtemp(prefix="qa-", dir=root))
+    folder = root / Path(tempfile.mkdtemp(prefix="qa-", dir=root)).name
     results = []
+    if compare is not None:
+        (folder / "baseline").mkdir()
     with tempfile.TemporaryDirectory() as tmp:
-        cart = Path(tmp) / "game.gbc"
-        cart.write_bytes(data)
+        carts = []
+        for i, source in enumerate(inputs):
+            cart = Path(tmp) / f"rom{i}.gbc"
+            cart.write_bytes(source[0])
+            carts.append(cart)
         for index, route in enumerate(routes, 1):
-            if ram is not None:
-                cart.with_suffix(".gbc.ram").write_bytes(ram)
-            p = PyBoy(str(cart), window="null", sound_emulated=audio)
-            try:
-                results.append(_play(p, route, folder, index))
-            finally:
-                p.stop(save=False)
+            with ExitStack() as stack:
+                machines = [_machine(stack, cart, ram, audio) for cart in carts]
+                if compare is None:
+                    result = _play(machines[0], route, folder, index, inputs[0][1])
+                else:
+                    result = _paired(route, index, folder, machines, inputs)
+                results.append(result)
     report = {
-        "rom_sha256": meta["sha256"],
+        "schema_version": 1,
+        "devkit": __version__,
+        "emulator": "pyboy",
+        **inputs[-1][2],
         "plan_sha256": hashlib.sha256(raw).hexdigest(),
         "save_sha256": hashlib.sha256(ram).hexdigest() if ram else None,
         "pyboy": version("pyboy"),
@@ -243,13 +333,71 @@ def run_suite(rom, plan, output="artifacts", save=None):
         "routes": results,
         "errors": [r["name"] for r in results if r["errors"]],
     }
+    summary = {}
+    if compare is not None:
+        summary["baseline"] = inputs[0][2]
+        summary["comparison"] = [
+            {
+                "route": r["name"],
+                "frames": r["frames"],
+                "first_frame": r["comparison"]["first_frame"],
+                **{k: r["comparison"][k] for k in ("rgb", "oam", "memory")},
+            }
+            for r in results
+        ]
+        report["baseline"] = inputs[0][2]
+    by_name = {r["name"]: r for r in results}
+    report["required_routes"] = {
+        name: by_name[name]["status"] if name in by_name else "NOT_RUN"
+        for name in required
+    }
+    report["require_assertions"] = require_assertions
+    report["errors"].extend(
+        name
+        for name, status in report["required_routes"].items()
+        if status == "NOT_RUN"
+    )
+    report["errors"].extend(
+        r["name"]
+        for r in results
+        if r["status"] == "CAPTURED"
+        and (require_assertions or r["name"] in report["required_routes"])
+    )
+    report["status"] = (
+        "FAIL"
+        if report["errors"]
+        else "CAPTURED"
+        if any(r["status"] == "CAPTURED" for r in results)
+        else "PASS"
+    )
+    for i, r in enumerate(results, 1):
+        for side, run in (("baseline", r.get("baseline", {})), ("candidate", r)):
+            if run.get("errors"):
+                summary["first_failure"] = {
+                    "route_index": i,
+                    "side": side,
+                    "reason": run["errors"][0],
+                }
+                break
+        if "first_failure" in summary:
+            break
+    if "first_failure" in summary:
+        report["first_failure"] = summary["first_failure"]
     (folder / "report.json").write_text(json.dumps(report, indent=2), encoding="utf8")
     (folder / "plan.json").write_bytes(raw)
     return dict(
+        **summary,
+        frames=sum(r["frames"] for r in results),
+        status=report["status"],
+        required_routes=report["required_routes"],
         report=str(folder / "report.json"),
         errors=report["errors"],
         **{
-            state: sum(r["status"] == state for r in results)
-            for state in ("passed", "failed", "captured")
+            key: sum(r["status"] == state for r in results)
+            for key, state in (
+                ("passed", "PASS"),
+                ("failed", "FAIL"),
+                ("captured", "CAPTURED"),
+            )
         },
     )

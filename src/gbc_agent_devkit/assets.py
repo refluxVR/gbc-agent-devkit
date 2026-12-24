@@ -2,8 +2,11 @@
 
 import hashlib
 import json
+import re
 import tempfile
 from pathlib import Path
+
+from . import __version__
 
 
 def pack_palettes(sets, limit):
@@ -33,14 +36,14 @@ def encode(tile):
     )
 
 
-def export(source, output, kind="bg", flips=True, budget=256):
+def _prepare(source, kind, flips, budget, prefix):
     from PIL import Image
 
-    source, output = Path(source), Path(output)
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", prefix):
+        raise ValueError("Use a lowercase C prefix of at most 40 characters")
+    source = Path(source)
     if kind not in ("bg", "obj") or not 1 <= budget <= 256:
         raise ValueError("Expected bg or obj and 1..256 tiles")
-    if output.exists():
-        raise ValueError("Choose a new output directory")
     with Image.open(source) as im:
         w, h = im.size
         if im.format != "PNG" or im.is_animated or w % 8 or h % 8 or max(w, h) > 256:
@@ -99,7 +102,11 @@ def export(source, output, kind="bg", flips=True, budget=256):
         "pal": b"".join(c.to_bytes(2, "little") for c in words),
     }
     report = dict(
+        schema_version=1,
+        devkit=__version__,
+        status="PASS",
         kind=kind,
+        prefix=prefix,
         width_tiles=w // 8,
         height_tiles=h // 8,
         unique_tiles=len(data) // 16,
@@ -111,23 +118,35 @@ def export(source, output, kind="bg", flips=True, budget=256):
         flips=flips,
         input_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
     )
+    return report, blobs, words
+
+
+def audit(source, kind="bg", flips=True, budget=256, name="art"):
+    return _prepare(source, kind, flips, budget, name)[0]
+
+
+def export(source, output, kind="bg", flips=True, budget=256, name="art"):
+    output = Path(output)
+    if output.exists() or output.is_symlink():
+        raise ValueError("Choose a new output directory")
+    report, blobs, words = _prepare(source, kind, flips, budget, name)
+    macro = name.upper()
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         folder = Path(temp) / "result"
         folder.mkdir()
-        lines = ["#ifndef GBC_ART_H", "#define GBC_ART_H", "#include <stdint.h>"]
-        for name, blob in blobs.items():
-            (folder / (name + ".bin")).write_bytes(blob)
-            values = words if name == "pal" else blob
-            lines.append(
-                "static const uint%d_t art_%s[] = {"
-                % (16 if name == "pal" else 8, name)
-            )
+        guard = f"GBC_{macro}_H"
+        lines = [f"#ifndef {guard}", f"#define {guard}", "#include <stdint.h>"]
+        for label, blob in blobs.items():
+            (folder / (label + ".bin")).write_bytes(blob)
+            values = words if label == "pal" else blob
+            bits = 16 if label == "pal" else 8
+            lines.append(f"static const uint{bits}_t {name}_{label}[] = {{")
             for i in range(0, len(values), 16):
                 lines.append("    " + ",".join(map(str, values[i : i + 16])) + ",")
             lines.append("};")
         for key in ("width_tiles", "height_tiles", "unique_tiles", "palettes"):
-            lines.append(f"#define ART_{key.upper()} {report[key]}")
+            lines.append(f"#define {macro}_{key.upper()} {report[key]}")
         (folder / "art.h").write_text("\n".join(lines + ["#endif", ""]))
         (folder / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         folder.rename(output)

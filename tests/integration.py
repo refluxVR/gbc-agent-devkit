@@ -1,6 +1,5 @@
-"""Exercise installed wheel, a real stdio session, GBDK and PyBoy in a disposable project."""
+"""Exercise the installed CLI, real GBDK ROMs and PyBoy in disposable projects."""
 
-import asyncio
 import json
 import os
 import shutil
@@ -9,114 +8,38 @@ import tempfile
 import wave
 from pathlib import Path
 
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
 from PIL import Image
 
+DOCS = Path(__file__).resolve().parents[1] / "docs"
 
-async def run(root):
-    def cmd(*args):
-        return subprocess.check_output(args, cwd=root, text=True)
 
-    cmd("gbc-agent", "init", "Demo")
+def cli(root, *args, code=0):
+    p = subprocess.run(["gbc-agent", *args], cwd=root, capture_output=True)
+    assert p.returncode == code, (args, p.returncode, p.stdout, p.stderr)
+    result = json.loads(p.stdout)
+    assert result["schema_version"] == 1
+    return result
+
+
+def run(root):
+    cli(root, "init", "Demo")
     game = root / "Demo"
-    cmd(
-        "gbc-agent",
-        "handoff",
-        "--agent",
-        "Tester",
-        "--summary",
-        "first marker",
-        "--project",
-        "Demo",
+    assert cli(game, "doctor")["pyboy"]
+    cli(game, "build")
+    assert cli(game, "inspect", "game.gbc")["global_checksum_ok"]
+    trace = cli(
+        game,
+        "test",
+        "game.gbc",
+        "--frames",
+        "222",
+        "--inputs",
+        "none:150,right:30,none:6,left:30,none:6",
     )
-    assert "first marker" in cmd("gbc-agent", "resume", "--project", "Demo")
-    cmd("gbc-agent", "doctor", "--project", "Demo")
-    params = StdioServerParameters(
-        command=shutil.which("gbc-agent-mcp"),
-        args=["--root", str(game)],
-        env={"GBDK_HOME": os.environ["GBDK_HOME"]},
-    )
-    async with stdio_client(params) as (r, w), ClientSession(r, w) as session:
-        await session.initialize()
-        tools = {t.name for t in (await session.list_tools()).tools}
-        print(sorted(tools))
+    assert trace["status"] == "CAPTURED"
 
-        async def call(name, **kw):
-            result = await session.call_tool(name, kw)
-            assert not result.isError, result.content
-            return result.structuredContent or json.loads(result.content[0].text)
-
-        assert (await call("get_project_context"))["relay"]["status"] == "incomplete"
-        cmd("git", "init", "-q", "Demo")
-        cmd("git", "-C", "Demo", "config", "user.name", "Sample")
-        cmd(
-            "git",
-            "-C",
-            "Demo",
-            "config",
-            "user.email",
-            "sample@users.noreply.github.com",
-        )
-        cmd("git", "-C", "Demo", "add", "HANDOFF.md")
-        audit = await call("privacy_check", staged=True)
-        assert (
-            not audit["ok"]
-            and audit["findings"][0]["rule"] == "private-file-or-artifact"
-        )
-        assert "HANDOFF.md" not in json.dumps(audit)
-        assert not (game / ".git/hooks/gbc-privacy.py").exists()
-        print("PASS: read-only MCP privacy scan")
-        await call(
-            "prepare_handoff",
-            agent="MCP",
-            summary="second marker",
-            next_task="Check movement",
-            acceptance="Return to x=72",
-        )
-        assert (
-            json.loads(cmd("gbc-agent", "relay", "--project", "Demo"))["status"]
-            == "ready"
-        )
-        cmd(
-            "gbc-agent",
-            "handoff",
-            "--project",
-            "Demo",
-            "--agent",
-            "CLI",
-            "--summary",
-            "received",
-            "--next-task",
-            "Test pixels",
-            "--acceptance",
-            "Exact match",
-        )
-        assert (await call("get_project_context"))["relay"]["handoff"][
-            "next_task"
-        ] == "Test pixels"
-        assert (
-            "second marker"
-            in (await call("get_project_context"))["files"]["HANDOFF.md"]
-        )
-
-        async def build():
-            result = await call("build_project")
-            assert result["returncode"] == 0, result
-            meta = await call("inspect_rom", rom="game.gbc")
-            assert not meta["errors"] and meta["global_checksum_ok"], meta
-            print(meta)
-
-        await build()
-        trace = await call(
-            "smoke_test",
-            rom="game.gbc",
-            frames=222,
-            inputs="none:150,right:30,none:6,left:30,none:6",
-        )
-
-        def position(path):
-            im = Image.open(path)
+    def position(path):
+        with Image.open(game / path) as im:
             return min(
                 x
                 for x in range(160)
@@ -124,84 +47,195 @@ async def run(root):
                 if im.getpixel((x, y)) != im.getpixel((0, 0))
             )
 
-        a, _, b, _, c = map(position, trace["screenshots"])
-        print("sprite x", a, b, c)
-        assert b - a == 30 and c == a
-        plan = game / "routes.json"
-        shutil.copyfile(
-            Path(__file__).resolve().parents[1] / "docs/qa-basic.json", plan
+    a, _, b, _, c = map(position, trace["screenshots"])
+    assert b - a == 30 and c == a
+    shutil.copyfile(game / "game.gbc", game / "dump.gbc")
+    cart = cli(game, "cart-check", "game.gbc", "--readback", "dump.gbc")
+    assert cart["readback"]["sha256"] == cart["sha256"]
+    plan = game / "routes.json"
+    shutil.copyfile(DOCS / "qa-basic.json", plan)
+    args = ("qa", "game.gbc", "routes.json")
+    run = cli(game, *args)
+    assert run["passed"] == run["captured"] == 1
+    missing = cli(
+        game,
+        *args,
+        "--require-route",
+        "absent",
+        "--require-route",
+        "move and return",
+        code=1,
+    )
+    assert missing["required_routes"] == {
+        "absent": "NOT_RUN",
+        "move and return": "PASS",
+    }
+    assert cli(game, *args, "--require-assertions", code=1)["captured"] == 1
+    report = json.loads((game / run["report"]).read_bytes())
+    routes = json.loads(plan.read_bytes())
+    plan.write_text(json.dumps(routes[1:]))
+    assert cli(game, *args)["status"] == "CAPTURED"
+    routes[1]["steps"][0]["check"]["rgb_sha256"] = report["routes"][1]["checkpoints"][
+        0
+    ]["rgb_sha256"]
+    routes[0]["steps"][0]["check"]["memory"]["0xfe01"] = 0
+    plan.write_text(json.dumps(routes))
+    rerun = cli(game, *args, code=1)
+    assert rerun["failed"] == rerun["passed"] == 1 and rerun["report"] != run["report"]
+    routes[1]["steps"][0]["check"]["rgb_sha256"] = "0" * 64
+    plan.write_text(json.dumps(routes))
+    assert cli(game, *args, code=1)["failed"] == 2
+    print("PASS: motion, readback, capture-only, strict gate and negative assertions")
+    symbol_test(game)
+    art_test(game)
+
+
+def symbol_test(game):
+    args = ("qa", "game.gbc", DOCS / "qa-symbols.json", "--require-assertions")
+    assert cli(game, *args)["passed"] == 1
+    budget = cli(game, "budget", "game.gbc", "--max", "ROM_0=90")
+    assert budget["regions"]["ROM_0"]["size"] == 16384
+    assert cli(game, "budget", "game.map", "--max", "ROM_0=0", code=1)["errors"]
+    assert (
+        cli(game, "budget", "game.gbc", "--max", "OTHER=90", code=2)["status"]
+        == "ERROR"
+    )
+    src = game / "src/main.c"
+    saved = {ext: (game / f"game.{ext}").read_bytes() for ext in ("gbc", "sym", "map")}
+    src.write_text(
+        src.read_text().replace(
+            "volatile uint8_t player_x;",
+            "volatile uint8_t padding[17]; volatile uint8_t player_x;",
         )
-        shutil.copyfile(game / "game.gbc", game / "dump.gbc")
-        cart = await call("cart_check", rom="game.gbc", readback="dump.gbc")
-        assert not cart["errors"] and cart["readback"]["sha256"] == cart["sha256"]
-        for key in ("rom", "plan", "save"):
-            args = {"rom": "game.gbc", "plan": "routes.json", key: "../outside"}
-            rejected = await session.call_tool("run_qa", args)
-            assert rejected.isError and "outside project" in str(rejected.content)
-        run = await call("run_qa", rom="game.gbc", plan="routes.json")
-        assert run["passed"] == run["captured"] == 1 and not run["errors"], run
-        report = json.loads(Path(run["report"]).read_bytes())
-        routes = json.loads(plan.read_bytes())
-        digest = report["routes"][1]["checkpoints"][0]["rgb_sha256"]
-        routes[1]["steps"][0]["check"]["rgb_sha256"] = digest
-        routes[0]["steps"][0]["check"]["memory"]["0xfe01"] = 0
-        plan.write_text(json.dumps(routes))
-        bad = await asyncio.to_thread(
-            subprocess.run,
-            ["gbc-agent", "qa", "game.gbc", "routes.json"],
-            check=False,
-            cwd=game,
-            capture_output=True,
+    )
+    cli(game, "build")
+    assert cli(game, *args)["passed"] == 1
+    after = cli(game, "budget", "game.gbc")
+    assert (
+        after["regions"]["WRAM_LO"]["used"] - budget["regions"]["WRAM_LO"]["used"] == 17
+    )
+
+    def addr(raw):
+        return next(
+            line.split()[0] for line in raw.splitlines() if line.endswith(b" _player_x")
         )
-        assert bad.returncode == 1, bad.stderr
-        rerun = json.loads(bad.stdout)
-        assert (
-            rerun["failed"] == rerun["passed"] == 1 and rerun["report"] != run["report"]
+
+    assert addr(saved["sym"]) != addr((game / "game.sym").read_bytes())
+    for ext, old in saved.items():
+        path = game / f"game.{ext}"
+        fresh = path.read_bytes()
+        path.write_bytes(old)
+        check = ("budget", "game.gbc") if ext == "map" else args
+        assert cli(game, *check, code=2)["status"] == "ERROR"
+        path.write_bytes(fresh)
+    src.write_text(
+        src.read_text()
+        .replace(
+            "volatile uint8_t player_x;",
+            "volatile uint8_t player_x; volatile uint16_t score;",
         )
-        routes[1]["steps"][0]["check"]["rgb_sha256"] = "0" * 64
-        plan.write_text(json.dumps(routes))
-        assert (await call("run_qa", rom="game.gbc", plan="routes.json"))["failed"] == 2
-        print("PASS: dump, MCP routes, CLI failure, RGB regression")
-        # Four orientations of a test pattern with two disjoint palettes.
-        im = Image.new("RGB", (160, 144))
-        for y in range(144):
-            for x in range(160):
-                u = x % 8 if x // 8 % 2 == 0 else 7 - x % 8
-                v = y % 8 if y // 8 % 2 == 0 else 7 - y % 8
-                im.putpixel(
-                    (x, y),
-                    (80 if x < 80 else 208, 64 * (int(u < 3) + 2 * int(v < 2)), 32),
-                )
-        im.save(game / "test.png")
-        report = await call("export_assets", png="test.png", output="art")
-        print(report)
-        assert report["unique_tiles"] == 1 and report["palettes"] == 2
-        (game / "src/main.c").write_text("""#include <gb/gb.h>
+        .replace("player_x=x;", "score=0x1234; player_x=x;")
+    )
+    cli(game, "build")
+    score_plan = [
+        {
+            "name": "score",
+            "steps": [
+                {
+                    "frames": 150,
+                    "check": {"memory": {"_score": {"type": "u16_le", "eq": 4660}}},
+                }
+            ],
+        }
+    ]
+    (game / "score.json").write_text(json.dumps(score_plan))
+    assert cli(game, "qa", "game.gbc", "score.json")["passed"] == 1
+    src.write_text(src.read_text().replace("x++;", "x+=0;"))
+    cli(game, "build")
+    assert cli(game, *args, code=1)["failed"] == 1
+    print(
+        "PASS: address drift, +17 WRAM bytes, stale ROM/symbol/map, disabled right input"
+    )
+
+
+def art_test(game):
+    # Four orientations of a test pattern with two disjoint palettes.
+    im = Image.new("RGB", (160, 144))
+    for y in range(144):
+        for x in range(160):
+            u = x % 8 if x // 8 % 2 == 0 else 7 - x % 8
+            v = y % 8 if y // 8 % 2 == 0 else 7 - y % 8
+            im.putpixel(
+                (x, y), (80 if x < 80 else 208, 64 * (int(u < 3) + 2 * int(v < 2)), 32)
+            )
+    im.save(game / "test.png")
+    audit = cli(game, "assets", "test.png", "--audit")
+    assert not (game / "art").exists()
+    report = cli(game, "assets", "test.png", "--out", "art")
+    assert audit == report
+    assert report["unique_tiles"] == 1 and report["palettes"] == 2
+    badge = Image.new("RGB", (8, 8), (16, 96, 72))
+    badge.save(game / "badge.png")
+    cli(game, "assets", "badge.png", "--out", "icon", "--name", "icon")
+    (game / "src/main.c").write_text("""#include <gb/gb.h>
 #include <gb/cgb.h>
 #include "../art/art.h"
+#include "../icon/art.h"
 void main(void) {
  DISPLAY_OFF;
  set_bkg_palette(0,ART_PALETTES,art_pal);
+ set_bkg_palette(ART_PALETTES,ICON_PALETTES,icon_pal);
  set_bkg_data(0,ART_UNIQUE_TILES,art_tiles);
+ set_bkg_data(ART_UNIQUE_TILES,ICON_UNIQUE_TILES,icon_tiles);
  VBK_REG=1;
  set_bkg_tiles(0,0,ART_WIDTH_TILES,ART_HEIGHT_TILES,art_attr);
+ set_bkg_tile_xy(0,0,ART_PALETTES+icon_attr[0]);
  VBK_REG=0;
  set_bkg_tiles(0,0,ART_WIDTH_TILES,ART_HEIGHT_TILES,art_map);
+ set_bkg_tile_xy(0,0,ART_UNIQUE_TILES+icon_map[0]);
  SHOW_BKG;
  DISPLAY_ON;
  while(1) vsync();
 }
 """)
-        assert (await call("get_project_context"))["relay"]["status"] == "changed"
-        (game / "game.gbc").unlink()
-        await build()
-        result = await call("smoke_test", rom="game.gbc", frames=160)
-        screen = Image.open(result["screenshots"][0]).convert("RGB")
-        assert screen.tobytes() == im.tobytes(), (
-            screen.getcolors()[:10],
-            im.getcolors(),
-        )
-        print("PASS: 23040 pixels")
+    cli(game, "build")
+    result = cli(game, "test", "game.gbc", "--frames", "160")
+    screen = Image.open(game / result["screenshots"][0]).convert("RGB")
+    im.paste(badge, (0, 0))
+    assert screen.tobytes() == im.tobytes(), (screen.getcolors()[:10], im.getcolors())
+    print("PASS: two headers, palettes, flips and all 23040 pixels")
+
+
+def multibank_test(root):
+    game = root / "Banked"
+    game.mkdir()
+    (game / "main.c").write_text("""#include <gb/gb.h>
+extern const uint8_t data2[];
+volatile uint8_t observed;
+void main(void) {
+    SWITCH_ROM_MBC5(2);
+    observed = data2[0];
+    while (1) vsync();
+}
+""")
+    (game / "bank.c").write_text("""#pragma bank 2
+#include <gb/gb.h>
+const uint8_t data2[256] = {42};
+""")
+    (game / "Makefile").write_text(
+        'all:\n\t"$(GBDK_HOME)/bin/lcc" -Wl-m -Wl-j -Wm-yS -Wm-yc '
+        "-Wm-yt0x19 -Wm-yo4 -o game.gbc main.c bank.c\n"
+    )
+    (game / "plan.json").write_text(
+        '[{"name":"switch","steps":[{"frames":150,"check":{"memory":{"_observed":42}}}]}]'
+    )
+    assert cli(game, "build")["mapper"] == "0x19"
+    assert cli(game, "budget", "game.gbc")["regions"]["ROM_2"]["used"] == 256
+    assert cli(game, "budget", "game.gbc", "--max", "ROM_2=1", code=1)["errors"]
+    assert (
+        cli(game, "qa", "game.gbc", "plan.json", "--require-assertions")["passed"] == 1
+    )
+    print("PASS: MBC5 bank switch, 256 bytes in ROM_2, per-bank failure gate")
 
 
 def save_test(root):
@@ -229,6 +263,9 @@ void main(void) {
     args = ["gbc-agent", "qa", "save.gbc", "save.json", "--save", "old.sav"]
     result = json.loads(subprocess.check_output(args, cwd=root))
     assert result["passed"] == 2 and fixture.read_bytes() == b"X" * 8192
+    shutil.copyfile(root / "save.gbc", root / "ref.gbc")
+    both = cli(root, *args[1:], "--compare", "ref.gbc", "--require-assertions")
+    assert both["passed"] == 2 and fixture.read_bytes() == b"X" * 8192
     fixture.write_bytes(b"invalid")
     assert (
         subprocess.run(args, cwd=root, capture_output=True, check=False).returncode == 2
@@ -277,14 +314,16 @@ def render_test(root):
     replay = json.loads(
         subprocess.check_output(["gbc-agent", "qa", rom, plan], cwd=game)
     )
-    route = json.loads(Path(replay["report"]).read_text())["routes"][0]
-    assert route["watches"][1]["changed_frames"] == 5000
+    route = json.loads((game / replay["report"]).read_text())["routes"][0]
+    assert route["watches"][1]["changed_frames"] == 2031
     assert route["watches"][2]["changed_frames"] == 0
     assert route["oam_peak"]["count"] == 8
     print(
-        "PASS: motion, 5000-frame scroll, stable stop",
+        "PASS: motion, 2031 scrolling + 2969 stationary frames, stable stop",
         route["watches"][1]["sequence_sha256"],
     )
+    assert route["watches"][3]["changed_frames"] > 0
+    assert route["watches"][4]["changed_frames"] == 0
     # Count OAM use on every line and verify per-frame scroll after warm-up.
     from pyboy import PyBoy
 
@@ -321,14 +360,25 @@ def render_test(root):
         "f70c160239d5479d072f59b386f8184228a2f574d6475004c4faf880a1839b5b",
         "060951251c9cda054f7cd81d2f657b1e294c4c1317fcb48829c7c9683b558420",
     ], hashes
-    print("PASS: 520 frames, scroll wrap, palette, return to origin", meta)
+    print("PASS: 520 frames, scroll wrap, palette, return to origin")
+    header = game / "src/render.h"
+    header.write_text(
+        header.read_text().replace("near_scroll=(uint8_t)camera;", "near_scroll=0;")
+    )
+    cli(game, "build")
+    bad = cli(game, "qa", "game.gbc", plan, code=1)
+    watches = json.loads((game / bad["report"]).read_text())["routes"][0]["watches"]
+    assert watches[1]["scroll_x"]["first_mismatch"] == {"frame": 171, "actual": 0}
+    assert watches[3]["changed_frames"] > 0
+    print("PASS: frozen road detected at frame 171 despite moving particles")
 
 
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Disable Python optimization to run checks")
     with tempfile.TemporaryDirectory() as d:
-        asyncio.run(run(Path(d)))
+        run(Path(d))
+        multibank_test(Path(d))
         save_test(Path(d))
         orbit_test(Path(d))
         render_test(Path(d))

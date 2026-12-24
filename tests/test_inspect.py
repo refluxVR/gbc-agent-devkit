@@ -1,10 +1,8 @@
 import pathlib
-import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
-from devkit import inspect
+from gbc_agent_devkit.devkit import inspect
 
 
 class HeaderTests(unittest.TestCase):
